@@ -14,31 +14,30 @@ function keyShape(value: unknown): string[] {
 }
 
 describe("resolveLocaleKey", () => {
-  it("resolves Vietnamese codes and friendly names", () => {
-    expect(resolveLocaleKey("vi")).toBe("vi");
-    expect(resolveLocaleKey("vi-VN")).toBe("vi");
-    expect(resolveLocaleKey("vi_vn")).toBe("vi");
-    expect(resolveLocaleKey("vietnamese")).toBe("vi");
-    expect(resolveLocaleKey("Vietnamese")).toBe("vi");
+  it("resolves Korean codes and friendly names", () => {
+    for (const v of ["ko", "ko-KR", "ko_kr", "korean", "Korean", "한국어"]) {
+      expect(resolveLocaleKey(v)).toBe("ko");
+    }
   });
 
-  it("falls back to English for unknown languages", () => {
-    expect(resolveLocaleKey("xx")).toBe("en");
-    expect(resolveLocaleKey(undefined)).toBe("en");
+  it("falls back to English for every other language", () => {
+    for (const v of ["xx", "zh", "ja", "vi", "ru", "en", undefined]) {
+      expect(resolveLocaleKey(v)).toBe("en");
+    }
   });
 });
 
 describe("locales", () => {
-  it("exposes a Vietnamese locale with the English key shape", () => {
-    expect(keyShape(locales.vi)).toEqual(keyShape(locales.en));
-    expect(locales.vi.onboarding.steps).toHaveLength(locales.en.onboarding.steps.length);
+  it("exposes a Korean locale with the English key shape", () => {
+    expect(keyShape(locales.ko)).toEqual(keyShape(locales.en));
+    expect(locales.ko.onboarding.steps).toHaveLength(locales.en.onboarding.steps.length);
   });
 
   it("lists every locale in the record", () => {
-    expect(Object.keys(locales).sort()).toEqual(["en", "ja", "ko", "ru", "vi", "zh", "zh-TW"]);
+    expect(Object.keys(locales).sort()).toEqual(["en", "ko"]);
   });
 
-  it("returns the Vietnamese locale via getLocale", () => {
-    expect(getLocale("vi")).toBe(locales.vi);
+  it("returns the Korean locale via getLocale", () => {
+    expect(getLocale("ko")).toBe(locales.ko);
   });
 });

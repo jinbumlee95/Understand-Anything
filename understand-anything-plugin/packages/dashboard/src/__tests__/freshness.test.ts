@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isDashboardFreshnessReport,
   requestFreshnessReport,
-  shouldRequestFreshness,
   startFreshnessRefresh,
   type DashboardFreshnessReport,
 } from "../freshness";
@@ -147,20 +146,6 @@ describe("requestFreshnessReport", () => {
     await expect(
       requestFreshnessReport("/staleness.json", new AbortController().signal, fetcher),
     ).rejects.toThrow();
-  });
-});
-
-describe("shouldRequestFreshness", () => {
-  it("checks local dashboards and demos with an explicit freshness URL", () => {
-    expect(shouldRequestFreshness(false, undefined)).toBe(true);
-    expect(
-      shouldRequestFreshness(true, "https://example.test/staleness.json"),
-    ).toBe(true);
-  });
-
-  it("skips static demos that cannot verify a live Git checkout", () => {
-    expect(shouldRequestFreshness(true, undefined)).toBe(false);
-    expect(shouldRequestFreshness(true, "")).toBe(false);
   });
 });
 

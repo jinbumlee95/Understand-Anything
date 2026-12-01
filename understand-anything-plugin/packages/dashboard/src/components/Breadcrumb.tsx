@@ -1,7 +1,7 @@
 import { ChevronRight, Home } from "lucide-react";
 import { useDashboardStore } from "../store";
 import { useI18n } from "../contexts/I18nContext";
-import { getLayerColor } from "./LayerLegend";
+import { getLayerColor } from "../utils/layerColors";
 import { Kbd } from "@/components/ui/kbd";
 
 /** Floating location pill in the top-left corner of the canvas. */

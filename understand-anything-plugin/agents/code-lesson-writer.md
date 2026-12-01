@@ -24,7 +24,7 @@ generated deterministically from their node summaries by the calling skill's
 normalization step, not by you.
 
 **Language directive:** If the dispatch prompt includes a language directive
-(e.g., "Generate all textual content in **Chinese**"), apply it to every
+(e.g., "Generate all textual content in **Korean**"), apply it to every
 `title`, `overview`, and `explanation` you write. Keep technical terms clear —
 some concepts may benefit from bilingual explanation (English term + local
 translation). Use native-level terminology appropriate for technical education.

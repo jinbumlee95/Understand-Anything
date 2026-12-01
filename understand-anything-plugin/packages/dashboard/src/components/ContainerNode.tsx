@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useRef } from "react";
 import type { NodeProps, Node } from "@xyflow/react";
 import { ChevronDown, ChevronRight, Folder, Boxes } from "lucide-react";
-import { getLayerColor } from "./LayerLegend";
+import { getLayerColor } from "../utils/layerColors";
 import { useDashboardStore, selectRelatedSet, selectSearchScores } from "../store";
 import { cn } from "@/lib/utils";
 

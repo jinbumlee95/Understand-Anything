@@ -3,7 +3,7 @@ import { useDashboardStore } from "../store";
 import type { NodeCategory } from "../store";
 import { useI18n } from "../contexts/I18nContext";
 import DiffToggle from "./DiffToggle";
-import { getLayerColor } from "./LayerLegend";
+import { getLayerColor } from "../utils/layerColors";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";

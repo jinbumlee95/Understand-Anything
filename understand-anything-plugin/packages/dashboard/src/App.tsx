@@ -16,8 +16,6 @@ import FileExplorer from "./components/FileExplorer";
 import WarningBanner from "./components/WarningBanner";
 import StalenessBanner from "./components/StalenessBanner";
 import TokenGate from "./components/TokenGate";
-import MobileLayout from "./components/MobileLayout";
-import { useIsMobile } from "./hooks/useIsMobile";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import type { KeyboardShortcut } from "./hooks/useKeyboardShortcuts";
 import { ThemeProvider } from "./themes/index.ts";
@@ -34,7 +32,6 @@ import type { ThemeConfig } from "./themes/index.ts";
 import { I18nProvider, useI18n } from "./contexts/I18nContext.tsx";
 import {
   requestFreshnessReport,
-  shouldRequestFreshness,
   startFreshnessRefresh,
   type DashboardFreshnessReport,
 } from "./freshness";
@@ -48,7 +45,6 @@ const KeyboardShortcutsHelp = lazy(
 );
 const OnboardingOverlay = lazy(() => import("./components/OnboardingOverlay"));
 
-const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 const SESSION_TOKEN_KEY = "understand-anything-token";
 const ONBOARDING_DISMISSED_KEY = "ua-onboarding-dismissed-v1";
 type SidebarTab = "info" | "files";
@@ -60,22 +56,8 @@ function shouldShowOnboarding(): boolean {
   return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) !== "1";
 }
 
-/** Resolve data file URL — in demo mode, use env var URLs; otherwise use local paths with token. */
+/** Resolve a data file URL served by the dev server / viewer, gated by the access token. */
 function dataUrl(fileName: string, token: string | null): string {
-  if (DEMO_MODE) {
-    const envMap: Record<string, string | undefined> = {
-      "knowledge-graph.json": import.meta.env.VITE_GRAPH_URL,
-      "domain-graph.json": import.meta.env.VITE_DOMAIN_GRAPH_URL,
-      "meta.json": import.meta.env.VITE_META_URL,
-      "diff-overlay.json": import.meta.env.VITE_DIFF_OVERLAY_URL,
-      "config.json": import.meta.env.VITE_CONFIG_URL,
-      "staleness.json": import.meta.env.VITE_STALENESS_URL,
-    };
-    const url = envMap[fileName];
-    if (url) return url;
-    const base = import.meta.env.BASE_URL || "/";
-    return `${base.endsWith("/") ? base : `${base}/`}${fileName}`;
-  }
   const path = `/${fileName}`;
   return token ? `${path}?token=${encodeURIComponent(token)}` : path;
 }
@@ -85,7 +67,6 @@ function dataUrl(fileName: string, token: string | null): string {
  * If found in the URL, persist to sessionStorage and strip the param from the address bar.
  */
 function resolveInitialToken(): string | null {
-  if (DEMO_MODE) return "__demo__";
   const params = new URLSearchParams(window.location.search);
   const urlToken = params.get("token");
   if (urlToken) {
@@ -108,11 +89,6 @@ function App() {
     sessionStorage.setItem(SESSION_TOKEN_KEY, token);
     setAccessToken(token);
   }, []);
-
-  // In demo mode, skip token gate entirely
-  if (DEMO_MODE) {
-    return <Dashboard accessToken="__demo__" />;
-  }
 
   // Show the token gate when no token is available
   if (accessToken === null) {
@@ -201,16 +177,6 @@ function Dashboard({ accessToken }: { accessToken: string }) {
   }, [setGraph]);
 
   useEffect(() => {
-    if (
-      !shouldRequestFreshness(
-        DEMO_MODE,
-        import.meta.env.VITE_STALENESS_URL,
-      )
-    ) {
-      setGraphFreshness(null);
-      return;
-    }
-
     return startFreshnessRefresh({
       target: window,
       load: (signal) =>
@@ -315,7 +281,6 @@ function DashboardContent({
   const isKnowledgeGraph = useDashboardStore((s) => s.isKnowledgeGraph);
   const domainGraph = useDashboardStore((s) => s.domainGraph);
   const layoutIssues = useDashboardStore((s) => s.layoutIssues);
-  const isMobile = useIsMobile();
   const { t } = useI18n();
   const allIssues = useMemo(
     () => [...graphIssues, ...layoutIssues],
@@ -454,20 +419,6 @@ function DashboardContent({
       {!selectedNodeId && !isLearnMode && <ProjectOverview />}
     </>
   );
-
-  if (isMobile) {
-    return (
-      <MobileLayout
-        accessToken={accessToken}
-        showKeyboardHelp={showKeyboardHelp}
-        setShowKeyboardHelp={setShowKeyboardHelp}
-        loadError={loadError}
-        allIssues={allIssues}
-        graphFreshness={graphFreshness}
-        shortcuts={shortcuts}
-      />
-    );
-  }
 
   const showViewSwitch = !!graph && !isKnowledgeGraph && !!domainGraph;
 

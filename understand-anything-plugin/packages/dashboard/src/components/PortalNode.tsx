@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Handle, Position } from "@xyflow/react";
 import type { NodeProps, Node } from "@xyflow/react";
 import { ArrowRight } from "lucide-react";
-import { getLayerColor } from "./LayerLegend";
+import { getLayerColor } from "../utils/layerColors";
 
 export interface PortalNodeData extends Record<string, unknown> {
   targetLayerId: string;

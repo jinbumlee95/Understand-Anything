@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Handle, Position } from "@xyflow/react";
 import type { NodeProps, Node } from "@xyflow/react";
 import { ArrowUpRight, Layers } from "lucide-react";
-import { getLayerColor } from "./LayerLegend";
+import { getLayerColor } from "../utils/layerColors";
 import { useDashboardStore } from "../store";
 
 const complexityTone: Record<string, string> = {

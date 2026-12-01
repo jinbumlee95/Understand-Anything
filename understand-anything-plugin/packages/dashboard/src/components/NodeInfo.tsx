@@ -52,16 +52,6 @@ function getDirectionalLabel(edgeType: string, isSource: boolean, t: ReturnType<
   return isSource ? labels.forward : labels.backward;
 }
 
-function FigmaThumbnail({ node }: { node: GraphNode }) {
-  const url = node.figmaMeta?.thumbnailUrl;
-  if (!url) return null;
-  return (
-    <div className="mb-3 rounded-lg overflow-hidden border border-border bg-muted">
-      <img src={url} alt={node.name} className="w-full h-auto block" loading="lazy" />
-    </div>
-  );
-}
-
 function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: KnowledgeGraph }) {
   const navigateToNode = useDashboardStore((s) => s.navigateToNode);
   const { t } = useI18n();
@@ -399,7 +389,6 @@ export default function NodeInfo() {
         </button>
       </div>
 
-      <FigmaThumbnail node={node} />
 
       <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
         {node.summary}

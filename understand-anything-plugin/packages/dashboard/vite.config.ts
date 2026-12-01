@@ -475,12 +475,7 @@ const config: DashboardViteConfig = {
           // bloat the main bundle. graphology is similarly large.
           if (id.includes("node_modules/elkjs/")) return "elk";
           if (id.includes("node_modules/graphology")) return "graphology";
-          if (
-            id.includes("node_modules/@dagrejs/") ||
-            id.includes("node_modules/d3-force/")
-          ) {
-            return "graph-layout";
-          }
+          if (id.includes("node_modules/d3-force/")) return "graph-layout";
           if (
             id.includes("node_modules/react-markdown/") ||
             id.includes("node_modules/hast-util-to-jsx-runtime/") ||

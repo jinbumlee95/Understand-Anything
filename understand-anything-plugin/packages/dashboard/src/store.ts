@@ -40,8 +40,6 @@ export const EDGE_CATEGORY_MAP: Record<EdgeCategory, string[]> = {
   design: ["instance_of", "variant_of", "uses_token"],
 };
 
-export const DOMAIN_EDGE_TYPES = EDGE_CATEGORY_MAP.domain;
-
 const DEFAULT_FILTERS: FilterState = {
   nodeTypes: new Set<NodeType>(ALL_NODE_TYPES),
   complexities: new Set<Complexity>(ALL_COMPLEXITIES),

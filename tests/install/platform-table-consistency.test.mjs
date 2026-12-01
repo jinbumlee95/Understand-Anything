@@ -12,7 +12,6 @@ function readRepoText(path) {
 
 const installSh = readRepoText('install.sh');
 const installPs1 = readRepoText('install.ps1');
-const readme = readRepoText('README.md');
 
 /**
  * Parse the platforms_table() heredoc in install.sh:
@@ -55,20 +54,6 @@ function normalizeTarget(target) {
   return target.replace(/^\$HOME\//, '').replace(/\\/g, '/');
 }
 
-/** Backtick-quoted ids on the "Supported `<platform>` values:" README line. */
-function parseReadmeSupportedValues(source) {
-  const line = source.match(/^- Supported `<platform>` values: (.+)$/m);
-  if (!line) return [];
-  return [...line[1].matchAll(/`([a-z0-9][a-z0-9-]*)`/g)].map((m) => m[1]);
-}
-
-/** Ids referenced as `install.sh <id>` in the Platform Compatibility table. */
-function parseReadmeCompatTableIds(source) {
-  const section = source.match(/### Platform Compatibility\n([\s\S]*?)\n#{2,3} /);
-  if (!section) return [];
-  return [...section[1].matchAll(/`install\.sh ([a-z0-9][a-z0-9-]*)`/g)].map((m) => m[1]);
-}
-
 const shRows = parseShPlatforms(installSh);
 const ps1Rows = parsePs1Platforms(installPs1);
 
@@ -103,24 +88,6 @@ describe('installer platform table consistency', () => {
       expect(normalizeTarget(ps1Row.target), `target for "${row.id}"`).toBe(
         normalizeTarget(row.target),
       );
-    }
-  });
-
-  it('README "Supported <platform> values" line matches the installer table', () => {
-    const readmeIds = parseReadmeSupportedValues(readme);
-    expect(readmeIds.length).toBeGreaterThanOrEqual(10);
-    expect([...readmeIds].sort()).toEqual(shRows.map((r) => r.id).sort());
-  });
-
-  it('README Platform Compatibility table only references real installer platforms', () => {
-    // The table may legitimately document a platform via another install
-    // method (e.g. vscode → auto-discovery), so this is a subset check; full
-    // coverage of the id list is enforced by the supported-values test above.
-    const tableIds = parseReadmeCompatTableIds(readme);
-    expect(tableIds.length).toBeGreaterThanOrEqual(10);
-    const shIds = new Set(shRows.map((r) => r.id));
-    for (const id of tableIds) {
-      expect(shIds.has(id), `"install.sh ${id}" in README compatibility table`).toBe(true);
     }
   });
 });

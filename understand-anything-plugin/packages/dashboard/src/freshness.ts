@@ -157,13 +157,6 @@ export function isDashboardFreshnessReport(
   );
 }
 
-export function shouldRequestFreshness(
-  demoMode: boolean,
-  demoFreshnessUrl?: string,
-): boolean {
-  return !demoMode || Boolean(demoFreshnessUrl);
-}
-
 export async function requestFreshnessReport(
   url: string,
   signal: AbortSignal,
