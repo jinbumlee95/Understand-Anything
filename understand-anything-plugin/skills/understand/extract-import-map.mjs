@@ -44,6 +44,7 @@ import { dirname, resolve, join, posix, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { runParseTask } from './parse-pool.mjs';
 
 /**
  * Read a list of files concurrently while preserving result order. Failures
@@ -1973,6 +1974,50 @@ function extractExtraImportSources(file, content) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+/**
+ * Per-file raw import extraction: read + tree-sitter parse + supplemental
+ * sources. No resolution (that needs the whole-project context), so it can
+ * run in worker threads for large projects. One result per file, in order:
+ *   { ok: true, imports, extras, ruby } | { ok: false, stage, message }
+ */
+export async function extractRawImports(projectRoot, files, registry) {
+  if (files.length === 0) return [];
+  if (!registry) {
+    const tsPlugin = new TreeSitterPlugin(builtinLanguageConfigs.filter(c => c.treeSitter));
+    await tsPlugin.init();
+    registry = new PluginRegistry();
+    registry.register(tsPlugin);
+    registerAllParsers(registry);
+  }
+  const results = [];
+  for (const file of files) {
+    let content;
+    try {
+      content = readFileSync(join(projectRoot, file.path), 'utf-8');
+    } catch (err) {
+      results.push({ ok: false, stage: 'file-read', message: err.message });
+      continue;
+    }
+    try {
+      // Ruby's tree-sitter import field loses the require vs
+      // require_relative discriminator; its resolver needs the regex shape.
+      if (file.language === 'ruby') {
+        results.push({ ok: true, ruby: parseRubyImports(content), imports: [], extras: [] });
+      } else {
+        const analysis = registry.analyzeFile(file.path, content);
+        results.push({
+          ok: true,
+          imports: (analysis?.imports ?? []).map(({ source, specifiers }) => ({ source, specifiers })),
+          extras: extractExtraImportSources(file, content),
+        });
+      }
+    } catch (err) {
+      results.push({ ok: false, stage: 'file-analyze', message: err.message });
+    }
+  }
+  return results;
+}
+
 async function main() {
   const [,, inputPath, outputPath] = process.argv;
   if (!inputPath || !outputPath) {
@@ -2043,6 +2088,22 @@ async function main() {
   let filesWithImports = 0;
   let totalEdges = 0;
 
+  // Read + parse every code file up front (across worker threads on large
+  // projects); resolution below stays on the main thread, in file order.
+  const codeFiles = treeSitterReady ? analysisFiles.filter(f => f.fileCategory === 'code') : [];
+  let rawResults;
+  try {
+    rawResults = await runParseTask(
+      projectRoot,
+      codeFiles,
+      (root, list) => extractRawImports(root, list, registry),
+      'imports',
+    );
+  } catch {
+    rawResults = await extractRawImports(projectRoot, codeFiles, registry);
+  }
+  const rawByFile = new Map(codeFiles.map((f, i) => [f, rawResults[i]]));
+
   for (const file of analysisFiles) {
     const path = toPosix(file.path);
 
@@ -2060,58 +2121,32 @@ async function main() {
       continue;
     }
 
-    const absolutePath = join(projectRoot, file.path);
-
-    // Read file content (per-file resilience)
-    let content;
-    try {
-      content = readFileSync(absolutePath, 'utf-8');
-    } catch (err) {
-      failures.push({ path, stage: 'file-read', message: err.message });
+    const raw = rawByFile.get(file);
+    if (!raw.ok && raw.stage === 'file-read') {
+      failures.push({ path, stage: 'file-read', message: raw.message });
       process.stderr.write(
         `Warning: extract-import-map: import resolution failed for ${path} ` +
-        `(read error: ${err.message}) — importMap[${path}]=[]\n`,
+        `(read error: ${raw.message}) — importMap[${path}]=[]\n`,
       );
       importMap[path] = [];
       continue;
     }
 
-    // Analyze + resolve
+    // Resolve
     let resolved;
     try {
+      if (!raw.ok) throw new Error(raw.message);
       const resolvedSet = new Set();
-
-      // Ruby is the only language whose tree-sitter import field doesn't
-      // preserve the require vs require_relative discriminator, so the
-      // resolver needs the regex-parsed shape directly. All other tree-sitter
-      // languages get analyzed once and dispatched normally.
-      if (file.language === 'ruby') {
-        for (const imp of parseRubyImports(content)) {
-          for (const out of resolveRubyImport(imp, file, ctx)) {
-            if (out && ctx.fileSet.has(out)) resolvedSet.add(out);
-          }
-        }
+      const add = (outs) => {
+        for (const out of outs) if (out && ctx.fileSet.has(out)) resolvedSet.add(out);
+      };
+      if (raw.ruby) {
+        for (const imp of raw.ruby) add(resolveRubyImport(imp, file, ctx));
       } else {
-        const analysis = registry.analyzeFile(file.path, content);
-        const imports = analysis?.imports ?? [];
-        for (const imp of imports) {
-          const outs = resolveImport(imp, file, ctx);
-          for (const out of outs) {
-            if (out && ctx.fileSet.has(out)) {
-              resolvedSet.add(out);
-            }
-          }
-        }
-        // Supplemental pass for sources tree-sitter doesn't capture (e.g.
-        // CJS require() calls, Kotlin imports). Dedup via the same set.
-        for (const extra of extractExtraImportSources(file, content)) {
-          const outs = resolveImport({ source: extra, specifiers: [] }, file, ctx);
-          for (const out of outs) {
-            if (out && ctx.fileSet.has(out)) {
-              resolvedSet.add(out);
-            }
-          }
-        }
+        for (const imp of raw.imports) add(resolveImport(imp, file, ctx));
+        // Supplemental sources tree-sitter doesn't capture (e.g. CJS
+        // require() calls, Kotlin imports). Dedup via the same set.
+        for (const extra of raw.extras) add(resolveImport({ source: extra, specifiers: [] }, file, ctx));
       }
       resolved = [...resolvedSet].sort((a, b) =>
         file.language === 'scala'
