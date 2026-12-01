@@ -240,14 +240,18 @@ function getElk(): Promise<ElkLike> {
     const canUseWorker =
       typeof window !== "undefined" && typeof Worker !== "undefined";
     elkPromise = canUseWorker
-      ? Promise.all([
-          import("elkjs/lib/elk-api.js"),
-          import("elkjs/lib/elk-worker.min.js?url"),
-        ]).then(([api, worker]) => {
+      ? import("elkjs/lib/elk-api.js").then((api) => {
           const ElkApi = api.default as unknown as new (opts: {
             workerUrl: string;
+            workerFactory: (url: string) => Worker;
           }) => ElkLike;
-          return new ElkApi({ workerUrl: worker.default });
+          // `new URL(<relative path>, import.meta.url)` resolves the same way
+          // in the dev server and in the production build (emitted as an
+          // asset). A `?url` import of the bare specifier came back
+          // undefined in dev, so ELK spawned a worker for "undefined" and
+          // every layout hung on "Computing layout…".
+          const workerUrl = new URL("../../node_modules/elkjs/lib/elk-worker.min.js", import.meta.url).href;
+          return new ElkApi({ workerUrl, workerFactory: (url) => new Worker(url) });
         })
       : import("elkjs/lib/elk.bundled.js").then(
           (m) => new (m.default as unknown as new () => ElkLike)(),
