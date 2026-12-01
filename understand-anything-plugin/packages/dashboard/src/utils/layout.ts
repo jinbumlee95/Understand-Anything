@@ -39,6 +39,64 @@ export const ELK_LARGE_GRAPH_OVERRIDES: Record<string, string> = {
   "elk.layered.compaction.postCompaction.strategy": "NONE",
 };
 
+/**
+ * Above this many nodes `applyElkLayout` skips ELK and packs the nodes into
+ * rows (`gridLayout`). ELK's layered layout grows superlinearly with edges
+ * (2,000 nodes / 4,000 edges took 6.8 s even with the overrides above), and
+ * a Sugiyama drawing of hundreds of boxes is unreadable anyway. Packing is
+ * a few ms at any size.
+ */
+export const ELK_GRID_THRESHOLD = 300;
+const GRID_SPACING = 60;
+const GRID_PADDING = 20;
+
+/**
+ * Deterministic shelf packing: tallest nodes first (ties keep input order),
+ * rows filled left to right up to a width that makes the whole block about
+ * 16:9. Positions are written in ELK's output shape so callers don't care
+ * which path ran. Nested children are left untouched.
+ */
+export function gridLayout(input: ElkInput): ElkInput {
+  const items = input.children.map((c, index) => ({
+    c,
+    index,
+    w: c.width ?? NODE_WIDTH,
+    h: c.height ?? NODE_HEIGHT,
+  }));
+  let area = 0;
+  let maxW = 0;
+  for (const it of items) {
+    area += (it.w + GRID_SPACING) * (it.h + GRID_SPACING);
+    if (it.w > maxW) maxW = it.w;
+  }
+  const rowWidth = Math.max(maxW, Math.sqrt(area * (16 / 9)));
+
+  const order = [...items].sort((a, b) => b.h - a.h || a.index - b.index);
+  const pos = new Map<string, { x: number; y: number }>();
+  let x = 0;
+  let y = 0;
+  let rowH = 0;
+  for (const it of order) {
+    if (x > 0 && x + it.w > rowWidth) {
+      x = 0;
+      y += rowH + GRID_SPACING;
+      rowH = 0;
+    }
+    pos.set(it.c.id, { x: GRID_PADDING + x, y: GRID_PADDING + y });
+    x += it.w + GRID_SPACING;
+    if (it.h > rowH) rowH = it.h;
+  }
+  return {
+    ...input,
+    children: input.children.map((c) => ({
+      ...c,
+      width: c.width ?? NODE_WIDTH,
+      height: c.height ?? NODE_HEIGHT,
+      ...pos.get(c.id),
+    })),
+  };
+}
+
 export function nodesToElkInput(
   nodes: Node[],
   edges: Edge[],

@@ -4,6 +4,8 @@ import {
   NODE_HEIGHT,
   ELK_LARGE_GRAPH_THRESHOLD,
   ELK_LARGE_GRAPH_OVERRIDES,
+  ELK_GRID_THRESHOLD,
+  gridLayout,
 } from "./layout";
 
 export interface ElkChild {
@@ -366,11 +368,78 @@ export interface ElkLayoutResult {
   issues: GraphIssue[];
 }
 
-export async function applyElkLayout(
-  input: ElkInput,
-  opts: ElkLayoutOptions = {},
-): Promise<ElkLayoutResult> {
+// ── Precomputed layouts ─────────────────────────────────────────────────
+//
+// The servers lay out the overview and every layer (default view settings)
+// ahead of time and serve the result as a table keyed by a hash of the
+// repaired ELK input. Identical input means identical layout, so a hit is
+// always valid, even against a newer graph: only changed layers miss and
+// fall through to ELK.
+
+export const LAYOUT_TABLE_VERSION = 1;
+
+export interface PrecomputedLayouts {
+  version: number;
+  /** layout key -> flat [x0, y0, x1, y1, ...] in input child order. */
+  entries: Record<string, number[]>;
+}
+
+let precomputed: Map<string, number[]> | null = null;
+let precomputedPending: Promise<void> | null = null;
+
+/**
+ * Hand the table to the layout code. Layouts requested while it is still
+ * loading wait for it (the caller bounds that wait) instead of starting ELK.
+ */
+export function providePrecomputedLayouts(source: Promise<PrecomputedLayouts | null>): void {
+  const pending: Promise<void> = source
+    .then((table) => {
+      if (table && table.version === LAYOUT_TABLE_VERSION && table.entries) {
+        precomputed = new Map(Object.entries(table.entries));
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (precomputedPending === pending) precomputedPending = null;
+    });
+  precomputedPending = pending;
+}
+
+/** Test hook. */
+export function resetPrecomputedLayouts(): void {
+  precomputed = null;
+  precomputedPending = null;
+  layoutCache.clear();
+}
+
+/** cyrb53 (53-bit string hash) plus the length, as a compact table key. */
+export function layoutKey(serialized: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < serialized.length; i++) {
+    const ch = serialized.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hash = 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  return `${hash.toString(36)}.${serialized.length.toString(36)}`;
+}
+
+type Prepared =
+  | { kind: "grid"; repaired: ElkInput; issues: GraphIssue[] }
+  | { kind: "elk"; repaired: ElkInput; issues: GraphIssue[]; key: string };
+
+function prepare(input: ElkInput, opts: ElkLayoutOptions): Prepared {
   const { input: repairedInput, issues } = repairElkInput(input, opts);
+  // Large flat graphs: pack instead of running ELK (see ELK_GRID_THRESHOLD).
+  if (
+    repairedInput.children.length > ELK_GRID_THRESHOLD &&
+    repairedInput.children.every((c) => !c.children?.length)
+  ) {
+    return { kind: "grid", repaired: repairedInput, issues };
+  }
   const repaired =
     countElkNodes(repairedInput.children) > ELK_LARGE_GRAPH_THRESHOLD
       ? {
@@ -378,9 +447,54 @@ export async function applyElkLayout(
           layoutOptions: { ...repairedInput.layoutOptions, ...ELK_LARGE_GRAPH_OVERRIDES },
         }
       : repairedInput;
-  const key = JSON.stringify(repaired);
+  return { kind: "elk", repaired, issues, key: JSON.stringify(repaired) };
+}
+
+function fromTable(repaired: ElkInput, key: string): ElkInput | null {
+  const flat = precomputed?.get(layoutKey(key));
+  if (!flat || flat.length !== repaired.children.length * 2) return null;
+  return {
+    ...repaired,
+    children: repaired.children.map((c, i) => ({ ...c, x: flat[2 * i], y: flat[2 * i + 1] })),
+  };
+}
+
+/**
+ * One table entry for `input`, or null when the input takes the grid path
+ * (instant, nothing to store) or ELK fails. Used by the precompute.
+ */
+export async function computeLayoutEntry(
+  input: ElkInput,
+): Promise<[string, number[]] | null> {
+  const prepared = prepare(input, {});
+  if (prepared.kind === "grid") return null;
+  const elk = await getElk();
+  const positioned = (await elk.layout(prepared.repaired)) as ElkInput;
+  const byId = new Map(positioned.children.map((c) => [c.id, c]));
+  const flat: number[] = [];
+  for (const c of prepared.repaired.children) {
+    const p = byId.get(c.id);
+    flat.push(Math.round(p?.x ?? 0), Math.round(p?.y ?? 0));
+  }
+  return [layoutKey(prepared.key), flat];
+}
+
+export async function applyElkLayout(
+  input: ElkInput,
+  opts: ElkLayoutOptions = {},
+): Promise<ElkLayoutResult> {
+  const prepared = prepare(input, opts);
+  const { repaired, issues } = prepared;
+  if (prepared.kind === "grid") return { positioned: gridLayout(repaired), issues };
+  const { key } = prepared;
   const cached = cacheGet(key);
   if (cached) return { positioned: cached, issues };
+  if (precomputedPending) await precomputedPending;
+  const hit = fromTable(repaired, key);
+  if (hit) {
+    cacheSet(key, hit);
+    return { positioned: hit, issues };
+  }
   try {
     const elk = await getElk();
     if (pendingFallbackIssue) {

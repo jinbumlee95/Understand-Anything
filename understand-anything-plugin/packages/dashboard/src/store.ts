@@ -8,6 +8,7 @@ import type {
   TourStep,
 } from "@understand-anything/core/types";
 import type { ReactFlowInstance } from "@xyflow/react";
+import type { GraphManifest } from "./utils/graphManifest";
 
 export type Persona = "non-technical" | "junior" | "experienced";
 export type NavigationLevel = "overview" | "layer-detail";
@@ -115,6 +116,9 @@ const MAX_HISTORY = 50;
 
 export interface DashboardStore {
   graph: KnowledgeGraph | null;
+  /** Small summary that draws the overview before the full graph arrives. */
+  graphManifest: GraphManifest | null;
+  setGraphManifest: (manifest: GraphManifest) => void;
   /** id → node lookup, rebuilt by setGraph. Empty before any graph loads. */
   nodesById: Map<string, GraphNode>;
   /** id → layer id (first-matching-layer wins), rebuilt by setGraph. Empty before any graph loads. */
@@ -172,7 +176,11 @@ export interface DashboardStore {
   showFunctionsInClassView: boolean;
   toggleShowFunctionsInClassView: () => void;
 
-  setGraph: (graph: KnowledgeGraph) => void;
+  /**
+   * Install the full graph. `searchClient` lets the loader hand over a
+   * worker that already indexed it; otherwise one is created here.
+   */
+  setGraph: (graph: KnowledgeGraph, searchClient?: SearchClient) => void;
   selectNode: (nodeId: string | null) => void;
   navigateToNode: (nodeId: string) => void;
   navigateToNodeInLayer: (nodeId: string) => void;
@@ -306,6 +314,8 @@ function layerResetIfChanged(
 
 export const useDashboardStore = create<DashboardStore>()((set, get) => ({
   graph: null,
+  graphManifest: null,
+  setGraphManifest: (manifest) => set({ graphManifest: manifest }),
   nodesById: new Map<string, GraphNode>(),
   nodeIdToLayerId: new Map<string, string>(),
   nodeIdToLayerIds: new Map<string, Set<string>>(),
@@ -381,10 +391,17 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
       pendingFocusContainer: null,
     })),
 
-  setGraph: (graph) => {
+  setGraph: (graph, providedClient) => {
     get().searchClient?.dispose();
-    const searchClient = createSearchClient(graph.nodes);
-    const { viewMode, domainGraph, activeDomainId } = get();
+    const searchClient = providedClient ?? createSearchClient(graph.nodes);
+    const { viewMode, domainGraph, activeDomainId, navigationLevel, activeLayerId } = get();
+    // First graph after a manifest-only overview: keep a layer the user
+    // already drilled into instead of bouncing them back to the overview.
+    const keepLayer =
+      get().graph === null &&
+      navigationLevel === "layer-detail" &&
+      !!activeLayerId &&
+      graph.layers.some((l) => l.id === activeLayerId);
     // Preserve domain view if a domain graph is already loaded
     const keepDomainView = viewMode === "domain" && domainGraph !== null;
     const { nodesById, nodeIdToLayerId, nodeIdToLayerIds, neighborsById } =
@@ -397,8 +414,8 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
       neighborsById,
       searchClient,
       searchResults: [],
-      navigationLevel: "overview",
-      activeLayerId: null,
+      navigationLevel: keepLayer ? "layer-detail" : "overview",
+      activeLayerId: keepLayer ? activeLayerId : null,
       selectedNodeId: null,
       focusNodeId: null,
       nodeHistory: [],

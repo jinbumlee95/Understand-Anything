@@ -31,4 +31,11 @@ cpSync(dashboardDist, viewerDist, { recursive: true });
 rmSync(viewerServerDist, { recursive: true, force: true });
 mkdirSync(viewerServerDist, { recursive: true });
 cpSync(coreStaleness, join(viewerServerDist, "staleness.js"));
+// Graph manifest + layout precompute (dashboard source, elkjs and the core
+// schema inlined) so the viewer can serve /graph-manifest.json and
+// /layouts.json without runtime dependencies.
+execSync(
+  `pnpm --filter @understand-anything/dashboard exec vite build --config vite.precompute.config.ts --outDir "${viewerServerDist}"`,
+  { stdio: "inherit", cwd: here },
+);
 console.log(`Embedded dashboard build into ${viewerDist}`);

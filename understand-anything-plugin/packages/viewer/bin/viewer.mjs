@@ -22,8 +22,14 @@ import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { getGraphFreshnessBatch } from "./dist/staleness.js";
+
+// Graph manifest + layout precompute, bundled from the dashboard source
+// (packages/dashboard/src/precompute.ts). Optional: without it the
+// dashboard simply loads the full graph first and lays out by itself.
+const precompute = await import("./dist/precompute.js").catch(() => null);
 
 const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const MAX_SOURCE_FILE_BYTES = 1024 * 1024;
@@ -38,6 +44,7 @@ let projectRoot = process.cwd();
 let port = 5173;
 let portExplicit = false;
 let openBrowser = true;
+let precomputeOnly = false;
 
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -51,8 +58,11 @@ for (let i = 0; i < args.length; i++) {
     }
   } else if (a === "--no-open") {
     openBrowser = false;
+  } else if (a === "--precompute") {
+    precomputeOnly = true;
   } else if (a === "--help" || a === "-h") {
-    console.log("Usage: understand-anything-viewer [project-dir] [--port <n>] [--no-open]");
+    console.log("Usage: understand-anything-viewer [project-dir] [--port <n>] [--no-open] [--precompute]");
+    console.log("  --precompute  write layouts.json beside the graph (commit it with the graph) and exit");
     process.exit(0);
   } else if (!a.startsWith("-")) {
     projectRoot = path.resolve(a);
@@ -198,29 +208,132 @@ function readSourceFile(url) {
   };
 }
 
-function serveGraphJson(res, fileName) {
+/**
+ * Sanitised graph bodies, compressed once per file version. Re-parsing and
+ * re-stringifying a 16 MB graph on every request cost hundreds of ms, and
+ * gzip cuts the transfer ~14x for remote viewers. Mirrors the dev server.
+ */
+const graphBodyCache = new Map();
+
+function sanitisedGraphBody(candidate) {
+  const stat = fs.statSync(candidate);
+  const hit = graphBodyCache.get(candidate);
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit;
+  const text = fs.readFileSync(candidate, "utf-8");
+  const raw = JSON.parse(text);
+  // Sanitise absolute node filePaths so the developer's directory
+  // layout is never sent to the browser.
+  if (Array.isArray(raw.nodes)) {
+    raw.nodes = raw.nodes.map((node) => {
+      if (typeof node.filePath !== "string") return node;
+      const abs = node.filePath;
+      const rel = abs.startsWith(projectRoot)
+        ? abs.slice(projectRoot.length).replace(/^[\\/]/, "")
+        : path.isAbsolute(abs)
+          ? path.basename(abs)
+          : abs;
+      return { ...node, filePath: rel };
+    });
+  }
+  const body = Buffer.from(JSON.stringify(raw));
+  const entry = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    body,
+    etag: `"${crypto.createHash("sha1").update(body).digest("base64url")}"`,
+    gzip: null,
+    br: null,
+    manifest: null,
+    layouts: null,
+  };
+  if (path.basename(candidate) === "knowledge-graph.json" && precompute) {
+    // The browser validates too; manifest and layout keys must come from
+    // the same (validated, sanitised) data it will hold.
+    const graph = precompute.validatedGraph(raw);
+    if (graph) {
+      entry.manifest = Buffer.from(JSON.stringify(precompute.buildGraphManifest(graph)));
+      const sha = crypto.createHash("sha1").update(text).digest("hex");
+      entry.layouts = loadOrComputeLayouts(candidate, graph, sha, precomputeOnly).catch(() => null);
+    }
+  }
+  graphBodyCache.set(candidate, entry);
+  return entry;
+}
+
+/**
+ * The persisted layout table when it was computed from this exact graph
+ * file, otherwise a fresh one. Only `--precompute` writes the file: a
+ * teammate opening a committed graph shouldn't get a new file in their
+ * checkout.
+ */
+async function loadOrComputeLayouts(graphFile, graph, graphSha, persist) {
+  const file = path.join(path.dirname(graphFile), "layouts.json");
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, "utf-8"));
+    if (saved.version === precompute.LAYOUT_TABLE_VERSION && saved.graphSha === graphSha) {
+      return Buffer.from(JSON.stringify(saved));
+    }
+  } catch {
+    /* missing or unreadable: compute below */
+  }
+  const out = JSON.stringify({ ...(await precompute.precomputeLayouts(graph)), graphSha });
+  if (persist) fs.writeFileSync(file, out);
+  return Buffer.from(out);
+}
+
+function sendJsonBuffer(req, res, buf) {
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Vary", "Accept-Encoding");
+  if (buf.length > 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
+    res.setHeader("Content-Encoding", "gzip");
+    res.end(zlib.gzipSync(buf, { level: 6 }));
+  } else {
+    res.end(buf);
+  }
+}
+
+function within(promise, ms) {
+  return Promise.race([promise, new Promise((r) => setTimeout(() => r(null), ms))]);
+}
+
+function sendGraphBody(req, res, entry) {
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("ETag", entry.etag);
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Vary", "Accept-Encoding");
+  if (req.headers["if-none-match"] === entry.etag) {
+    res.statusCode = 304;
+    res.end();
+    return;
+  }
+  const accept = String(req.headers["accept-encoding"] ?? "");
+  if (/\bbr\b/.test(accept)) {
+    entry.br ??= zlib.brotliCompressSync(entry.body, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+    });
+    res.setHeader("Content-Encoding", "br");
+    res.end(entry.br);
+  } else if (/\bgzip\b/.test(accept)) {
+    entry.gzip ??= zlib.gzipSync(entry.body, { level: 6 });
+    res.setHeader("Content-Encoding", "gzip");
+    res.end(entry.gzip);
+  } else {
+    res.end(entry.body);
+  }
+}
+
+function serveGraphJson(req, res, fileName) {
   const candidate = path.join(graphDir, fileName);
   if (fs.existsSync(candidate)) {
+    let entry;
     try {
-      const raw = JSON.parse(fs.readFileSync(candidate, "utf-8"));
-      // Sanitise absolute node filePaths so the developer's directory
-      // layout is never sent to the browser.
-      if (Array.isArray(raw.nodes)) {
-        raw.nodes = raw.nodes.map((node) => {
-          if (typeof node.filePath !== "string") return node;
-          const abs = node.filePath;
-          const rel = abs.startsWith(projectRoot)
-            ? abs.slice(projectRoot.length).replace(/^[\\/]/, "")
-            : path.isAbsolute(abs)
-              ? path.basename(abs)
-              : abs;
-          return { ...node, filePath: rel };
-        });
-      }
-      sendJson(res, 200, raw);
+      entry = sanitisedGraphBody(candidate);
     } catch {
       sendJson(res, 500, { error: "Failed to read graph file" });
+      return;
     }
+    sendGraphBody(req, res, entry);
     return;
   }
   if (fileName === "knowledge-graph.json") {
@@ -313,6 +426,8 @@ const PROTECTED = new Set([
   "/meta.json",
   "/config.json",
   "/code-lessons.json",
+  "/graph-manifest.json",
+  "/layouts.json",
   "/file-content.json",
   "/staleness.json",
 ]);
@@ -364,6 +479,33 @@ const server = createServer((req, res) => {
     return;
   }
 
+  if (pathname === "/graph-manifest.json" || pathname === "/layouts.json") {
+    let entry = null;
+    try {
+      entry = sanitisedGraphBody(path.join(graphDir, "knowledge-graph.json"));
+    } catch {
+      entry = null;
+    }
+    if (pathname === "/graph-manifest.json") {
+      if (entry?.manifest) sendJsonBuffer(req, res, entry.manifest);
+      else {
+        res.statusCode = 404;
+        res.end();
+      }
+      return;
+    }
+    // Layouts may still be computing. The browser lays out by itself when
+    // this 404s, so don't hold it for long.
+    void within(entry?.layouts ?? Promise.resolve(null), 2000).then((buf) => {
+      if (buf) sendJsonBuffer(req, res, buf);
+      else {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    return;
+  }
+
   if (pathname === "/code-lessons.json") {
     const candidate = path.join(graphDir, "code-lessons.json");
     if (fs.existsSync(candidate)) {
@@ -381,8 +523,37 @@ const server = createServer((req, res) => {
     return;
   }
 
-  serveGraphJson(res, pathname.slice(1));
+  serveGraphJson(req, res, pathname.slice(1));
 });
+
+if (precomputeOnly) {
+  if (!precompute) {
+    console.error("Error: this viewer build has no layout precompute (bin/dist/precompute.js).");
+    process.exit(1);
+  }
+  // Goes through the server path, so the table is computed from the same
+  // sanitised, validated graph the browser will hold.
+  const file = path.join(graphDir, "layouts.json");
+  fs.rmSync(file, { force: true });
+  const started = Date.now();
+  const entry = sanitisedGraphBody(path.join(graphDir, "knowledge-graph.json"));
+  if (!entry.layouts || !(await entry.layouts)) {
+    console.error("Error: the knowledge graph does not validate; open it in the dashboard to see why.");
+    process.exit(1);
+  }
+  console.log(`Wrote ${file} in ${Date.now() - started} ms`);
+  process.exit(0);
+}
+
+// Warm the cache (sanitised body, manifest, layout precompute) before the
+// browser asks for it.
+setTimeout(() => {
+  try {
+    sanitisedGraphBody(path.join(graphDir, "knowledge-graph.json"));
+  } catch {
+    /* reported when the browser requests it */
+  }
+}, 0);
 
 function listen(attemptPort, attemptsLeft) {
   server.once("error", (err) => {

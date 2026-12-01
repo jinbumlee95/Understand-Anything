@@ -1,5 +1,8 @@
 import { useEffect, useState, useMemo, useCallback, lazy, Suspense } from "react";
 import { validateGraph } from "@understand-anything/core/schema";
+import { loadGraph } from "./utils/graphLoader";
+import { isGraphManifest } from "./utils/graphManifest";
+import { providePrecomputedLayouts, type PrecomputedLayouts } from "./utils/elk-layout";
 import type { GraphIssue } from "@understand-anything/core/schema";
 import { useDashboardStore } from "./store";
 import GraphView from "./components/GraphView";
@@ -125,33 +128,32 @@ function Dashboard({ accessToken }: { accessToken: string }) {
   }, []);
 
   useEffect(() => {
-    fetch(dataUrl("knowledge-graph.json", accessToken))
-      .then(async (res) => {
-        // Guard res.ok before parsing (matching the meta.json/config.json/
-        // diff-overlay.json/domain-graph.json fetches in this file). Without
-        // this, a serving/config failure returns a 404 JSON error body that
-        // gets parsed and handed to validateGraph, which fails project-metadata
-        // validation and surfaces the misleading "Invalid knowledge graph:
-        // Missing or invalid project metadata" instead of the real cause
-        // (graph file not found / GRAPH_DIR unset). See issues #288, #406.
-        if (!res.ok) {
-          let detail = `HTTP ${res.status}`;
-          try {
-            const body = await res.json();
-            if (body?.error) detail = body.error;
-          } catch {
-            /* non-JSON error body; keep the status code */
-          }
-          throw new Error(detail);
-        }
-        return res.json();
+    // Precomputed layouts and the manifest are small and come first: the
+    // overview can be drawn from them before the full graph has arrived.
+    // Layouts wait for the table, so cap the wait.
+    const layoutsAbort = new AbortController();
+    const layoutsTimer = setTimeout(() => layoutsAbort.abort(), 2500);
+    providePrecomputedLayouts(
+      fetch(dataUrl("layouts.json", accessToken), { signal: layoutsAbort.signal })
+        .then((r) => (r.ok ? (r.json() as Promise<PrecomputedLayouts>) : null))
+        .catch(() => null)
+        .finally(() => clearTimeout(layoutsTimer)),
+    );
+    fetch(dataUrl("graph-manifest.json", accessToken))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((manifest: unknown) => {
+        const store = useDashboardStore.getState();
+        if (store.graph || !isGraphManifest(manifest) || manifest.kind === "knowledge") return;
+        store.setGraphManifest(manifest);
       })
-      .then((data: unknown) => {
-        const result = validateGraph(data);
+      .catch(() => {});
+
+    loadGraph(dataUrl("knowledge-graph.json", accessToken))
+      .then(({ result, graphKind, searchClient }) => {
         if (result.success && result.data) {
-          setGraph(result.data);
+          setGraph(result.data, searchClient);
           setGraphIssues(result.issues);
-          if ((data as Record<string, unknown>).kind === "knowledge") {
+          if (graphKind === "knowledge") {
             useDashboardStore.getState().setViewMode("knowledge");
             useDashboardStore.getState().setIsKnowledgeGraph(true);
           }
@@ -258,6 +260,7 @@ function DashboardContent({
   graphFreshness: DashboardFreshnessReport | null;
 }) {
   const graph = useDashboardStore((s) => s.graph);
+  const graphManifest = useDashboardStore((s) => s.graphManifest);
   const selectedNodeId = useDashboardStore((s) => s.selectedNodeId);
   const tourActive = useDashboardStore((s) => s.tourActive);
   const persona = useDashboardStore((s) => s.persona);
@@ -431,10 +434,11 @@ function DashboardContent({
             <Sparkles className="size-4" />
           </div>
           <div className="min-w-0 leading-tight">
-            <div className="truncate text-sm font-semibold">{graph?.project.name ?? t.common.appName}</div>
-            {graph && (
+            <div className="truncate text-sm font-semibold">{graph?.project.name ?? graphManifest?.project.name ?? t.common.appName}</div>
+            {(graph || graphManifest) && (
               <div className="truncate text-xs text-muted-foreground">
-                {graph.nodes.length.toLocaleString()} nodes · {graph.edges.length.toLocaleString()} edges
+                {(graph?.nodes.length ?? graphManifest?.nodeCount ?? 0).toLocaleString()} nodes ·{" "}
+                {(graph?.edges.length ?? graphManifest?.edgeCount ?? 0).toLocaleString()} edges
               </div>
             )}
           </div>

@@ -6,12 +6,19 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
+import zlib from "zlib";
 import type { IncomingMessage, ServerResponse } from "http";
 import {
   getGraphFreshnessBatch,
   type GraphFreshnessInput,
   type GraphFreshnessResult,
 } from "../core/src/staleness";
+import {
+  LAYOUT_TABLE_VERSION,
+  buildGraphManifest,
+  precomputeLayouts,
+  validatedGraph,
+} from "./src/precompute";
 
 // Generate a one-time token when the server process starts.
 // This token is printed to the terminal and must be in the URL
@@ -111,6 +118,154 @@ function detectLanguage(filePath: string): string {
     yml: "yaml",
   };
   return byExt[ext] ?? "text";
+}
+
+interface GraphBody {
+  mtimeMs: number;
+  size: number;
+  body: Buffer;
+  etag: string;
+  gzip: Buffer | null;
+  br: Buffer | null;
+  /** knowledge-graph.json only: overview summary for first paint. */
+  manifest: Buffer | null;
+  /** knowledge-graph.json only: precomputed layout table (see precompute.ts). */
+  layouts: Promise<Buffer | null> | null;
+}
+
+/**
+ * Load the persisted layout table beside the graph when it was computed
+ * from this exact file, otherwise compute it (in-process, yielding between
+ * layouts) and persist it as `layouts.json` next to the graph.
+ */
+async function loadOrComputeLayouts(
+  graphFile: string,
+  graph: NonNullable<ReturnType<typeof validatedGraph>>,
+  graphSha: string,
+): Promise<Buffer | null> {
+  const file = path.join(path.dirname(graphFile), "layouts.json");
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, "utf-8")) as { version?: number; graphSha?: string };
+    if (saved.version === LAYOUT_TABLE_VERSION && saved.graphSha === graphSha) {
+      return Buffer.from(JSON.stringify(saved));
+    }
+  } catch {
+    /* missing or unreadable: compute below */
+  }
+  const out = JSON.stringify({ ...(await precomputeLayouts(graph)), graphSha });
+  try {
+    fs.writeFileSync(file, out);
+  } catch {
+    /* read-only data dir: serve from memory */
+  }
+  return Buffer.from(out);
+}
+
+function sendJsonBuffer(req: IncomingMessage, res: ServerResponse, buf: Buffer) {
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Vary", "Accept-Encoding");
+  if (buf.length > 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
+    res.setHeader("Content-Encoding", "gzip");
+    res.end(zlib.gzipSync(buf, { level: 6 }));
+  } else {
+    res.end(buf);
+  }
+}
+
+/** Resolve within `ms`, or with null. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([promise, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+}
+
+/**
+ * Sanitised graph bodies, compressed once per file version. Re-parsing and
+ * re-stringifying a 16 MB graph on every request cost hundreds of ms, and
+ * gzip cuts the transfer ~14x. `bin/viewer.mjs` mirrors this.
+ */
+const graphBodyCache = new Map<string, GraphBody>();
+
+function sanitisedGraphBody(candidate: string): GraphBody {
+  const stat = fs.statSync(candidate);
+  const hit = graphBodyCache.get(candidate);
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit;
+  const text = fs.readFileSync(candidate, "utf-8");
+  const raw = JSON.parse(text) as {
+    nodes?: Array<Record<string, unknown>>;
+    [key: string]: unknown;
+  };
+
+  // FIX 2 — sanitise absolute file paths before sending the JSON.
+  // Nodes can contain filePath values like /Users/alice/company/src/auth.ts.
+  // We convert those to relative paths (src/auth.ts) so the developer's
+  // home directory and company directory layout are not leaked.
+  const projectRoot = projectRootFromGraphFile(candidate);
+  if (Array.isArray(raw.nodes)) {
+    raw.nodes = raw.nodes.map((node) => {
+      if (typeof node.filePath !== "string") return node;
+      const abs = node.filePath;
+      // Only relativise paths that actually sit inside projectRoot.
+      // Leave external or already-relative paths untouched.
+      const rel = abs.startsWith(projectRoot)
+        ? abs.slice(projectRoot.length).replace(/^[\\/]/, "")
+        : path.isAbsolute(abs)
+        ? path.basename(abs) // absolute but outside root — use filename only
+        : abs;              // already relative — keep as-is
+      return { ...node, filePath: rel };
+    });
+  }
+
+  const body = Buffer.from(JSON.stringify(raw));
+  const entry: GraphBody = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    body,
+    etag: `"${crypto.createHash("sha1").update(body).digest("base64url")}"`,
+    gzip: null,
+    br: null,
+    manifest: null,
+    layouts: null,
+  };
+  if (path.basename(candidate) === "knowledge-graph.json") {
+    // The browser validates too; manifest and layout keys must come from
+    // the same (validated, sanitised) data it will hold.
+    const graph = validatedGraph(raw);
+    if (graph) {
+      entry.manifest = Buffer.from(
+        JSON.stringify(buildGraphManifest(graph)),
+      );
+      const sha = crypto.createHash("sha1").update(text).digest("hex");
+      entry.layouts = loadOrComputeLayouts(candidate, graph, sha).catch(() => null);
+    }
+  }
+  graphBodyCache.set(candidate, entry);
+  return entry;
+}
+
+function sendGraphBody(req: IncomingMessage, res: ServerResponse, entry: GraphBody) {
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("ETag", entry.etag);
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Vary", "Accept-Encoding");
+  if (req.headers["if-none-match"] === entry.etag) {
+    res.statusCode = 304;
+    res.end();
+    return;
+  }
+  const accept = String(req.headers["accept-encoding"] ?? "");
+  if (/\bbr\b/.test(accept)) {
+    entry.br ??= zlib.brotliCompressSync(entry.body, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+    });
+    res.setHeader("Content-Encoding", "br");
+    res.end(entry.br);
+  } else if (/\bgzip\b/.test(accept)) {
+    entry.gzip ??= zlib.gzipSync(entry.body, { level: 6 });
+    res.setHeader("Content-Encoding", "gzip");
+    res.end(entry.gzip);
+  } else {
+    res.end(entry.body);
+  }
 }
 
 function sendJson(res: import("http").ServerResponse, statusCode: number, payload: unknown) {
@@ -300,6 +455,8 @@ export function createDataEndpointsMiddleware(
       pathname === "/meta.json" ||
       pathname === "/config.json" ||
       pathname === "/code-lessons.json" ||
+      pathname === "/graph-manifest.json" ||
+      pathname === "/layouts.json" ||
       pathname === "/file-content.json";
 
     if (!isProtectedEndpoint) {
@@ -335,6 +492,34 @@ export function createDataEndpointsMiddleware(
         }
       }
       sendJson(res, 200, { autoUpdate: false, outputLanguage: "en" });
+      return;
+    }
+
+    if (pathname === "/graph-manifest.json" || pathname === "/layouts.json") {
+      const graphFile = findGraphFile("knowledge-graph.json");
+      let entry: GraphBody | null = null;
+      try {
+        entry = graphFile ? sanitisedGraphBody(graphFile) : null;
+      } catch {
+        entry = null;
+      }
+      if (pathname === "/graph-manifest.json") {
+        if (entry?.manifest) sendJsonBuffer(req, res, entry.manifest);
+        else {
+          res.statusCode = 404;
+          res.end();
+        }
+        return;
+      }
+      // Layouts may still be computing on a fresh graph. The browser lays
+      // out by itself when this 404s, so don't hold it for long.
+      void within(entry?.layouts ?? Promise.resolve(null), 2000).then((buf) => {
+        if (buf) sendJsonBuffer(req, res, buf);
+        else {
+          res.statusCode = 404;
+          res.end();
+        }
+      });
       return;
     }
 
@@ -380,37 +565,9 @@ export function createDataEndpointsMiddleware(
     for (const candidate of candidates) {
       if (!fs.existsSync(candidate)) continue;
 
-      // FIX 2 — sanitise absolute file paths before sending the JSON.
-      // Nodes can contain filePath values like /Users/alice/company/src/auth.ts.
-      // We convert those to relative paths (src/auth.ts) so the developer's
-      // home directory and company directory layout are not leaked.
+      // Paths are sanitised inside sanitisedGraphBody (FIX 2).
       try {
-        const raw = JSON.parse(fs.readFileSync(candidate, "utf-8")) as {
-          nodes?: Array<Record<string, unknown>>;
-          [key: string]: unknown;
-        };
-
-        // Derive the project root from the candidate path so we can
-        // make file paths relative to it.
-        const projectRoot = projectRootFromGraphFile(candidate);
-
-        if (Array.isArray(raw.nodes)) {
-          raw.nodes = raw.nodes.map((node) => {
-            if (typeof node.filePath !== "string") return node;
-            const abs = node.filePath;
-            // Only relativise paths that actually sit inside projectRoot.
-            // Leave external or already-relative paths untouched.
-            const rel = abs.startsWith(projectRoot)
-              ? abs.slice(projectRoot.length).replace(/^[\\/]/, "")
-              : path.isAbsolute(abs)
-              ? path.basename(abs) // absolute but outside root — use filename only
-              : abs;              // already relative — keep as-is
-            return { ...node, filePath: rel };
-          });
-        }
-
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(raw));
+        sendGraphBody(req, res, sanitisedGraphBody(candidate));
       } catch (err) {
         // If we cannot parse or sanitise the file, refuse to serve it
         // rather than accidentally leaking raw content.
@@ -513,6 +670,18 @@ const config: DashboardViteConfig = {
             `\n  🔑  Dashboard URL: http://127.0.0.1:${port}/?token=${ACCESS_TOKEN}\n`
           );
         });
+
+        // Warm the graph cache (sanitised body, manifest, layout precompute)
+        // before the browser asks for it.
+        setTimeout(() => {
+          const graphFile = findGraphFile("knowledge-graph.json");
+          if (!graphFile) return;
+          try {
+            sanitisedGraphBody(graphFile);
+          } catch {
+            /* reported when the browser requests it */
+          }
+        }, 0);
 
         server.middlewares.use(createDashboardDataMiddleware(ACCESS_TOKEN));
         server.middlewares.use(createDataEndpointsMiddleware(ACCESS_TOKEN));

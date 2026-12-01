@@ -3,6 +3,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useStore,
+  useStoreApi,
   useNodes,
   useNodesState,
   useEdgesState,
@@ -16,19 +17,22 @@ import type { Edge, Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
 import CustomNode from "./CustomNode";
-import type { CustomFlowNode } from "./CustomNode";
 import LayerClusterNode from "./LayerClusterNode";
-import type { LayerClusterFlowNode } from "./LayerClusterNode";
 import PortalNode from "./PortalNode";
-import type { PortalFlowNode } from "./PortalNode";
 import ContainerNode from "./ContainerNode";
-import type { ContainerFlowNode, ContainerNodeData } from "./ContainerNode";
+import {
+  CANVAS_LOD_MIN_NODES,
+  CANVAS_LOD_ZOOM,
+  LowZoomCanvas,
+  buildCanvasGeometry,
+  hitTest,
+} from "./LowZoomCanvas";
+import type { ContainerNodeData } from "./ContainerNode";
 import Breadcrumb from "./Breadcrumb";
 import { useDashboardStore } from "../store";
 import type {
   GraphEdge,
   GraphNode,
-  NodeType,
 } from "@understand-anything/core/types";
 import { useTheme } from "../themes/index.ts";
 import { Button } from "@/components/ui/button";
@@ -36,33 +40,100 @@ import { Loader2, X } from "lucide-react";
 import {
   NODE_WIDTH,
   NODE_HEIGHT,
-  LAYER_CLUSTER_WIDTH,
-  LAYER_CLUSTER_HEIGHT,
-  PORTAL_NODE_WIDTH,
-  PORTAL_NODE_HEIGHT,
   ELK_DEFAULT_LAYOUT_OPTIONS,
-  nodesToElkInput,
   mergeElkPositions,
+  ELK_GRID_THRESHOLD,
 } from "../utils/layout";
 import { applyElkLayout } from "../utils/elk-layout";
 import type { ElkChild, ElkEdge, ElkInput } from "../utils/elk-layout";
-import {
-  aggregateContainerEdges,
-  aggregateLayerEdges,
-  computePortals,
-  findCrossLayerFileNodes,
-} from "../utils/edgeAggregation";
-import { deriveContainers } from "../utils/containers";
 import type { DerivedContainer } from "../utils/containers";
-import { computeLayerStats } from "../utils/layerStats";
+import {
+  buildCustomFlowNode,
+  buildLayerTopology,
+  buildOverviewElements,
+  layerStage1ElkInput,
+  stage1ContainerSize,
+  summarizeOverview,
+} from "../utils/layerTopology";
 
-/** Count labels on aggregated edges, themed through CSS variables. */
-const EDGE_LABEL_PROPS = {
-  labelStyle: { fill: "var(--muted-foreground)", fontSize: 11, fontWeight: 600 },
-  labelBgStyle: { fill: "var(--background)" },
-  labelBgPadding: [4, 2] as [number, number],
-  labelBgBorderRadius: 4,
-} satisfies Partial<Edge>;
+/** How many nodes the initial fit of a grid-packed layer frames. */
+const LARGE_LAYER_FIT_NODES = 120;
+
+const NO_EDGES: Edge[] = [];
+const NO_NODES: Node[] = [];
+
+interface FlowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Flow-space window around the viewport (10% margin each side), replaced
+ * only when the viewport leaves it or zooms far into it, so panning inside
+ * it re-renders nothing. Subscribes to the React Flow store directly: a
+ * `useStore` on the transform would re-render the caller every frame.
+ */
+function useCullWindow(enabled: boolean): FlowRect | null {
+  const store = useStoreApi();
+  const [win, setWin] = useState<FlowRect | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      setWin(null);
+      return;
+    }
+    const check = () => {
+      const {
+        transform: [tx, ty, zoom],
+        width,
+        height,
+      } = store.getState();
+      if (width === 0 || height === 0) return;
+      const vw = width / zoom;
+      const vh = height / zoom;
+      const vx = -tx / zoom;
+      const vy = -ty / zoom;
+      setWin((prev) => {
+        if (
+          prev &&
+          vx >= prev.x &&
+          vy >= prev.y &&
+          vx + vw <= prev.x + prev.width &&
+          vy + vh <= prev.y + prev.height &&
+          vw * vh * 9 >= prev.width * prev.height
+        ) {
+          return prev;
+        }
+        return { x: vx - vw / 10, y: vy - vh / 10, width: vw * 1.2, height: vh * 1.2 };
+      });
+    };
+    check();
+    return store.subscribe(check);
+  }, [enabled, store]);
+  return win;
+}
+
+/** Bounding box of top-level nodes from their layout position and size. */
+function layoutBounds(nodes: Node[]): { x: number; y: number; width: number; height: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const n of nodes) {
+    const w = n.width ?? n.measured?.width ?? NODE_WIDTH;
+    const h = n.height ?? n.measured?.height ?? NODE_HEIGHT;
+    minX = Math.min(minX, n.position.x);
+    minY = Math.min(minY, n.position.y);
+    maxX = Math.max(maxX, n.position.x + w);
+    maxY = Math.max(maxY, n.position.y + h);
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 1, height: 1 };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/** Containers auto-expanded per zoom-in step (only those on screen). */
+const AUTO_EXPAND_MAX = 8;
 
 /** Past this many nodes the minimap costs more than it helps. */
 const MINIMAP_MAX_NODES = 600;
@@ -74,49 +145,7 @@ const nodeTypes = {
   container: ContainerNode,
 };
 
-import type { NodeCategory } from "../store";
-
-/**
- * Maps each NodeType to a filter category. Must be kept in sync with core NodeType.
- * Unknown types default to "code" with a development warning.
- */
-const NODE_TYPE_TO_CATEGORY: Record<NodeType, NodeCategory> = {
-  file: "code", function: "code", class: "code", module: "code", concept: "code",
-  config: "config",
-  document: "docs",
-  service: "infra", resource: "infra", pipeline: "infra",
-  table: "data", endpoint: "data", schema: "data",
-  domain: "domain", flow: "domain", step: "domain",
-  article: "knowledge", entity: "knowledge", topic: "knowledge", claim: "knowledge", source: "knowledge",
-  // Design node types (Figma graphs). No dedicated filter category in v1, so they
-  // group under "code" — matching the runtime fallback below — to stay visible by default.
-  page: "code", screen: "code", component: "code", componentSet: "code", instance: "code", token: "code",
-} as const;
-
-/**
- * Node types rendered in the structural drill-in (layer-detail) canvas.
- *
- * Mirrors every NON-knowledge core NodeType: 5 code + 8 non-code + 3 domain
- * + 6 design (Figma graphs reuse this structural view in v1 — there is no
- * separate design view). Knowledge types (article/entity/topic/claim/source)
- * are intentionally excluded; knowledge graphs render in KnowledgeGraphView.
- *
- * Hoisted to module scope and exported so the guard test can assert design
- * node types stay visible on drill-in (see
- * __tests__/structuralVisibleTypes.test.ts). If a node type listed here is
- * removed — or a new design NodeType is added to core without being added
- * here — that test fails.
- */
-export const STRUCTURAL_VISIBLE_TYPES = new Set<string>([
-  // code
-  "file", "function", "class", "module", "concept",
-  // non-code
-  "config", "document", "service", "table", "endpoint", "pipeline", "schema", "resource",
-  // domain
-  "domain", "flow", "step",
-  // design (Figma)
-  "page", "screen", "component", "componentSet", "instance", "token",
-]);
+export { STRUCTURAL_VISIBLE_TYPES } from "../utils/layerTopology";
 
 // ── Helper components that must live inside <ReactFlow> ────────────────
 
@@ -204,7 +233,7 @@ function TourFitView() {
       // `fallbackKeyRef` prevents the fallback fitView from re-firing on
       // every subsequent nodes update for the same step.
       if (fallbackKeyRef.current !== targetKey) {
-        fitView({ duration: 500, padding: 0.3 });
+        fitView({ duration: 500, padding: 0.3, includeHiddenNodes: true });
         fallbackKeyRef.current = targetKey;
       }
       setTourFitPending(false);
@@ -310,6 +339,7 @@ function SelectedNodeFitView() {
       const timer = setTimeout(() => {
         fitView({
           nodes: [{ id: selectedNodeId }],
+          includeHiddenNodes: true,
           duration: 500,
           padding: 0.3,
           maxZoom: 1.2,
@@ -325,85 +355,22 @@ function SelectedNodeFitView() {
   return null;
 }
 
-/**
- * Stage 1 size of a collapsed container: its remembered actual size when
- * Stage 2 has measured it, otherwise a sqrt estimate capped so a large
- * container doesn't paint as a huge empty box before expansion. Stage 2
- * compares against this same value to decide whether to re-flow.
- */
-function stage1ContainerSize(
-  childCount: number,
-  memo?: { width: number; height: number },
-): { width: number; height: number } {
-  const estimate = (unit: number, cap: number) =>
-    Math.min(cap, Math.max(unit, Math.sqrt(childCount) * unit * 1.2));
-  return {
-    width: memo?.width || estimate(NODE_WIDTH, 800),
-    height: memo?.height || estimate(NODE_HEIGHT, 600),
-  };
-}
-
 // ── Overview level: layers as cluster nodes ────────────────────────────
 
 function useOverviewGraph() {
   const graph = useDashboardStore((s) => s.graph);
   const nodesById = useDashboardStore((s) => s.nodesById);
+  const manifest = useDashboardStore((s) => s.graphManifest);
 
   // Build cluster nodes / flow edges / dims synchronously; only the layout
   // call itself is async, so we memo the structural pieces and run ELK in an
   // effect.
   const built = useMemo(() => {
-    if (!graph) {
-      return null;
-    }
-    const layers = graph.layers ?? [];
-    if (layers.length === 0) {
-      return null;
-    }
-
-    // Search match counts are NOT part of this memo: LayerClusterNode reads
-    // them from the store, so typing never triggers an overview relayout.
-
-    // Create cluster nodes. Per-layer aggregation goes through
-    // `computeLayerStats`, which iterates `layer.nodeIds` against the
-    // `nodesById` index — O(K) per layer instead of the previous
-    // O(N) Array.filter that ran `layer.nodeIds.includes(n.id)` (#102).
-    const clusterNodes: LayerClusterFlowNode[] = layers.map((layer, i) => {
-      const { aggregateComplexity } = computeLayerStats(layer, nodesById);
-
-      return {
-        id: layer.id,
-        type: "layer-cluster" as const,
-        position: { x: 0, y: 0 },
-        data: {
-          layerId: layer.id,
-          layerName: layer.name,
-          layerDescription: layer.description,
-          fileCount: layer.nodeIds.length,
-          aggregateComplexity,
-          layerColorIndex: i,
-        },
-      };
-    });
-
-    // Aggregate edges between layers
-    const aggregated = aggregateLayerEdges(graph);
-    const flowEdges: Edge[] = aggregated.map((agg, i) => ({
-      id: `le-${i}`,
-      source: agg.sourceLayerId,
-      target: agg.targetLayerId,
-      label: `${agg.count}`,
-      style: { strokeWidth: Math.min(1 + Math.log2(agg.count + 1), 5) },
-      ...EDGE_LABEL_PROPS,
-    }));
-
-    const dims = new Map<string, { width: number; height: number }>();
-    for (const n of clusterNodes) {
-      dims.set(n.id, { width: LAYER_CLUSTER_WIDTH, height: LAYER_CLUSTER_HEIGHT });
-    }
-
-    return { clusterNodes, flowEdges, dims };
-  }, [graph, nodesById]);
+    // Until the full graph arrives the overview is drawn from the manifest
+    // (same summary shape, so the ELK input and its layout key match).
+    const summary = graph ? summarizeOverview(graph, nodesById) : manifest?.overview;
+    return summary ? buildOverviewElements(summary) : null;
+  }, [graph, nodesById, manifest]);
 
   const [overview, setOverview] = useState<{ nodes: Node[]; edges: Edge[] }>({
     nodes: [],
@@ -418,9 +385,8 @@ function useOverviewGraph() {
       return;
     }
     let cancelled = false;
-    const { clusterNodes, flowEdges, dims } = built;
+    const { clusterNodes, flowEdges, elkInput } = built;
     const baseNodes = clusterNodes as unknown as Node[];
-    const elkInput = nodesToElkInput(baseNodes, flowEdges, dims);
     setLayoutStatus("computing");
     applyElkLayout(elkInput, { strict: import.meta.env.DEV })
       .then(({ positioned, issues }) => {
@@ -504,210 +470,14 @@ function useLayerDetailTopology(): LayerDetailTopology & {
   // change. The only async piece is the ELK call below.
   const built = useMemo(() => {
     if (!graph || !activeLayerId) return null;
-
-    const activeLayer = graph.layers.find((l) => l.id === activeLayerId);
-    if (!activeLayer) return null;
-
-    const layerNodeIds = new Set(activeLayer.nodeIds);
-
-    // Expand layer membership to include sub-file nodes (function/class)
-    // whose parent file is in this layer. Joined via "contains" edges.
-    // File view: file nodes only (architecture-level dependencies).
-    // Class view: file nodes + class nodes, functions only when toggle is on.
-    const expandedLayerNodeIds = new Set(layerNodeIds);
-    if (detailLevel !== "file") {
-      for (const edge of graph.edges) {
-        if (edge.type === "contains" && layerNodeIds.has(edge.source)) {
-          const child = nodesById.get(edge.target);
-          if (!child) continue;
-          if (child.type === "class") {
-            expandedLayerNodeIds.add(edge.target);
-          } else if (child.type === "function" && showFunctionsInClassView) {
-            expandedLayerNodeIds.add(edge.target);
-          }
-        }
-      }
-    }
-
-    const subFileTypes = new Set(["function", "class"]);
-    const allVisibleTypes = STRUCTURAL_VISIBLE_TYPES;
-
-    let filteredGraphNodes = graph.nodes.filter((n) => {
-      if (!expandedLayerNodeIds.has(n.id)) return false;
-      if (!allVisibleTypes.has(n.type)) return false;
-      if (persona === "non-technical" && subFileTypes.has(n.type)) return false;
-      return true;
-    });
-
-    filteredGraphNodes = filteredGraphNodes.filter((n) => {
-      const category = NODE_TYPE_TO_CATEGORY[n.type as NodeType];
-      if (!category) {
-        if (import.meta.env.DEV) {
-          console.warn(`[GraphView] Unknown node type "${n.type}" — defaulting to "code" category`);
-        }
-      }
-      const effectiveCategory = category ?? "code";
-      return nodeTypeFilters[effectiveCategory] !== false;
-    });
-
-    let filteredNodeIds = new Set(filteredGraphNodes.map((n) => n.id));
-
-    let filteredGraphEdges = graph.edges.filter(
-      (e) => filteredNodeIds.has(e.source) && filteredNodeIds.has(e.target),
+    return buildLayerTopology(
+      graph,
+      nodesById,
+      activeLayerId,
+      { persona, focusNodeId, nodeTypeFilters, detailLevel, showFunctionsInClassView },
+      useDashboardStore.getState().containerSizeMemory,
+      handleContainerToggle,
     );
-
-    // Focus mode: 1-hop neighborhood within the layer
-    if (focusNodeId && filteredNodeIds.has(focusNodeId)) {
-      const focusNeighborIds = new Set<string>([focusNodeId]);
-      for (const edge of filteredGraphEdges) {
-        if (edge.source === focusNodeId) focusNeighborIds.add(edge.target);
-        if (edge.target === focusNodeId) focusNeighborIds.add(edge.source);
-      }
-      filteredGraphNodes = filteredGraphNodes.filter((n) =>
-        focusNeighborIds.has(n.id),
-      );
-      filteredNodeIds = new Set(filteredGraphNodes.map((n) => n.id));
-      filteredGraphEdges = filteredGraphEdges.filter(
-        (e) => filteredNodeIds.has(e.source) && filteredNodeIds.has(e.target),
-      );
-    }
-
-    // Derive containers + bucket edges
-    const basisNodes = graph.nodes.filter(
-      (n) =>
-        layerNodeIds.has(n.id) &&
-        n.type === "file" &&
-        allVisibleTypes.has(n.type),
-    );
-    const basisIds = new Set(basisNodes.map((n) => n.id));
-    const basisEdges = graph.edges.filter(
-      (e) => basisIds.has(e.source) && basisIds.has(e.target),
-    );
-    const { containers, ungrouped } = deriveContainers(
-      filteredGraphNodes,
-      filteredGraphEdges,
-      activeLayer.containerLabels,
-      "Cluster",
-      { nodes: basisNodes, edges: basisEdges },
-    );
-    const ungroupedSet = new Set(ungrouped);
-    const nodeToContainer = new Map<string, string>();
-    for (const c of containers) {
-      for (const id of c.nodeIds) nodeToContainer.set(id, c.id);
-    }
-    // Ungrouped nodes are their own atoms — register them so edge
-    // aggregation treats inter-(container,ungrouped) edges as cross-atom.
-    for (const id of ungroupedSet) {
-      nodeToContainer.set(id, id);
-    }
-    const { intraContainer, interContainerAggregated } = aggregateContainerEdges(
-      filteredGraphEdges,
-      nodeToContainer,
-    );
-
-    const sizeMemory = useDashboardStore.getState().containerSizeMemory;
-
-    // Build container flow nodes (children NOT rendered yet — Task 12)
-    const containerFlowNodes: ContainerFlowNode[] = containers.map((c, idx) => ({
-      id: c.id,
-      type: "container" as const,
-      position: { x: 0, y: 0 },
-      ...stage1ContainerSize(c.nodeIds.length, sizeMemory.get(c.id)),
-      data: {
-        containerId: c.id,
-        name: c.name,
-        childCount: c.nodeIds.length,
-        strategy: c.strategy,
-        colorIndex: idx % 12,
-        isExpanded: false,
-        childIds: c.nodeIds,
-        onToggle: handleContainerToggle,
-      },
-    }));
-
-    // Build ungrouped file flow nodes. Data is layout-static; selection,
-    // search, tour and diff state are read inside CustomNode.
-    const ungroupedFlowNodes: CustomFlowNode[] = filteredGraphNodes
-      .filter((n) => ungroupedSet.has(n.id))
-      .map(buildCustomFlowNode);
-
-    // Aggregated cross-atom edges (count label, log-scaled stroke). Diff
-    // mode fades them via CSS on the canvas wrapper, not via edge data, so
-    // toggling diff no longer re-runs layout.
-    const aggEdges: Edge[] = interContainerAggregated.map((agg, i) => ({
-      id: `agg-${i}`,
-      source: agg.sourceContainerId,
-      target: agg.targetContainerId,
-      label: String(agg.count),
-      style: { strokeWidth: Math.min(1 + Math.log2(agg.count + 1), 5) },
-      ...EDGE_LABEL_PROPS,
-    }));
-
-    // Bucket file-level edges by (source atom, target atom) once, so
-    // inflating an expanded container is O(bucket) instead of a full scan
-    // of every filtered edge per aggregated edge.
-    const edgesByAtomPair = new Map<string, GraphEdge[]>();
-    for (const e of filteredGraphEdges) {
-      const key = `${nodeToContainer.get(e.source)}|${nodeToContainer.get(e.target)}`;
-      let bucket = edgesByAtomPair.get(key);
-      if (!bucket) {
-        bucket = [];
-        edgesByAtomPair.set(key, bucket);
-      }
-      bucket.push(e);
-    }
-
-    // Portal nodes for connected external layers (unchanged)
-    const portals = computePortals(graph, activeLayerId);
-    const layerIndexMap = new Map(graph.layers.map((l, i) => [l.id, i]));
-
-    const portalNodes: PortalFlowNode[] = portals.map((portal) => ({
-      id: `portal:${portal.layerId}`,
-      type: "portal" as const,
-      position: { x: 0, y: 0 },
-      data: {
-        targetLayerId: portal.layerId,
-        targetLayerName: portal.layerName,
-        connectionCount: portal.connectionCount,
-        layerColorIndex: layerIndexMap.get(portal.layerId) ?? 0,
-      },
-    }));
-
-    const portalEdges: Edge[] = [];
-    let portalEdgeIdx = aggEdges.length;
-    for (const portal of portals) {
-      const crossFiles = findCrossLayerFileNodes(graph, activeLayerId, portal.layerId);
-      // Dedupe by atom — multiple files in the same container hitting the
-      // same portal collapse to one Stage 1 edge. Task 12 will re-route to
-      // the actual file ids when the source container expands.
-      const seenAtoms = new Set<string>();
-      for (const fileId of crossFiles) {
-        if (!filteredNodeIds.has(fileId)) continue;
-        const atomId = nodeToContainer.get(fileId) ?? fileId;
-        if (seenAtoms.has(atomId)) continue;
-        seenAtoms.add(atomId);
-        portalEdges.push({
-          id: `e-${portalEdgeIdx++}`,
-          source: atomId,
-          target: `portal:${portal.layerId}`,
-          className: "is-portal",
-        });
-      }
-    }
-
-    return {
-      containers,
-      ungrouped,
-      nodeToContainer,
-      intraContainer,
-      filteredGraphNodes,
-      containerFlowNodes,
-      ungroupedFlowNodes,
-      aggEdges,
-      portalNodes,
-      portalEdges,
-      edgesByAtomPair,
-    };
   }, [
     graph,
     nodesById,
@@ -749,56 +519,14 @@ function useLayerDetailTopology(): LayerDetailTopology & {
       edgesByAtomPair,
     } = built;
 
-    // Build Stage 1 ELK input: containers as opaque atoms + ungrouped files
-    // + portals, all at the top level.
-    //
     // Read containerSizeMemory at effect-run time so that a Stage 2-driven
     // re-layout (via `stage1Tick`) picks up the freshly measured actual
     // size and routes around the now-correctly-sized atom. The structural
-    // memo intentionally does NOT depend on `stage1Tick` (avoids rebuilding
-    // the entire layer's structural state), so we override widths from
-    // size memory here.
-    const sizeMemoryAtRun = useDashboardStore.getState().containerSizeMemory;
-    const stage1Children: ElkChild[] = [
-      ...containerFlowNodes.map((cn) => {
-        const memo = sizeMemoryAtRun.get(cn.id);
-        return {
-          id: cn.id,
-          width: memo?.width ?? cn.width ?? NODE_WIDTH,
-          height: memo?.height ?? cn.height ?? NODE_HEIGHT,
-        };
-      }),
-      ...ungroupedFlowNodes.map((un) => ({
-        id: un.id,
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-      })),
-      ...portalNodes.map((pn) => ({
-        id: pn.id,
-        width: PORTAL_NODE_WIDTH,
-        height: PORTAL_NODE_HEIGHT,
-      })),
-    ];
-
-    const stage1Edges: ElkEdge[] = [
-      ...aggEdges.map((e) => ({
-        id: e.id,
-        sources: [String(e.source)],
-        targets: [String(e.target)],
-      })),
-      ...portalEdges.map((e) => ({
-        id: e.id,
-        sources: [String(e.source)],
-        targets: [String(e.target)],
-      })),
-    ];
-
-    const elkInput: ElkInput = {
-      id: "layer",
-      layoutOptions: ELK_DEFAULT_LAYOUT_OPTIONS,
-      children: stage1Children,
-      edges: stage1Edges,
-    };
+    // memo intentionally does NOT depend on `stage1Tick`.
+    const elkInput = layerStage1ElkInput(
+      built,
+      useDashboardStore.getState().containerSizeMemory,
+    );
 
     setLayoutStatus("computing");
     applyElkLayout(elkInput, { strict: import.meta.env.DEV })
@@ -950,26 +678,6 @@ function useLayerDetailTopology(): LayerDetailTopology & {
   ]);
 
   return { ...topology, layoutStatus };
-}
-
-/**
- * Build a CustomFlowNode from a GraphNode. Used for both ungrouped atoms
- * (Stage 1) and lazily expanded container children (Stage 2). Only static
- * fields go into `data`; interactive state lives in the store.
- */
-function buildCustomFlowNode(node: GraphNode): CustomFlowNode {
-  return {
-    id: node.id,
-    type: "custom" as const,
-    position: { x: 0, y: 0 },
-    data: {
-      label: node.name ?? node.filePath?.split("/").pop() ?? node.id,
-      nodeType: node.type,
-      summary: node.summary,
-      complexity: node.complexity,
-      tags: node.tags,
-    },
-  };
 }
 
 /**
@@ -1127,6 +835,7 @@ function useLayerDetailGraph() {
 
 function GraphViewInner() {
   const graph = useDashboardStore((s) => s.graph);
+  const hasManifest = useDashboardStore((s) => s.graphManifest !== null);
   const navigationLevel = useDashboardStore((s) => s.navigationLevel);
   const activeLayerId = useDashboardStore((s) => s.activeLayerId);
   const selectNode = useDashboardStore((s) => s.selectNode);
@@ -1159,7 +868,57 @@ function GraphViewInner() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
 
-  const { fitView, getViewport, setCenter } = useReactFlow();
+  const { fitView, fitBounds, getViewport, setCenter, screenToFlowPosition } = useReactFlow();
+
+  // Large layers below the LOD zoom are drawn on a canvas: React Flow gets
+  // the same nodes marked hidden, so it mounts none of them (and none of
+  // their edges). Only threshold crossings re-render this component. Off
+  // while a tour highlight is being located: that waits for measured nodes.
+  const belowLodZoom = useStore((s) => s.transform[2] < CANVAS_LOD_ZOOM);
+  const largeLayer = navigationLevel === "layer-detail" && nodes.length > CANVAS_LOD_MIN_NODES;
+  const canvasMode = largeLayer && belowLodZoom && !tourFitPending;
+  // Large layers draw every edge on the canvas, at any zoom.
+  const canvasGeometry = useMemo(
+    () => (largeLayer ? buildCanvasGeometry(nodes, edges) : null),
+    [largeLayer, nodes, edges],
+  );
+  const flowEdges = largeLayer ? NO_EDGES : edges;
+  // React Flow renders every node it has never measured, on screen or not,
+  // so handing it a 3,500-node layer mounted all of them at once (on layer
+  // entry and on every zoom back above the canvas threshold). Large layers
+  // therefore only get the nodes around the viewport; the rest are on the
+  // canvas (below the LOD zoom) or simply off screen.
+  const cullWindow = useCullWindow(largeLayer && !canvasMode);
+  const selectedNodeId = useDashboardStore((s) => s.selectedNodeId);
+  const flowNodes = useMemo(() => {
+    if (canvasMode) return NO_NODES;
+    if (!largeLayer) return nodes;
+    // The window arrives one effect later; until then render nothing rather
+    // than every node.
+    if (!cullWindow) return NO_NODES;
+    const pinned = new Set<string>(tourHighlightedNodeIds);
+    if (selectedNodeId) pinned.add(selectedNodeId);
+    const kept = new Set<string>();
+    const out: Node[] = [];
+    const w = cullWindow;
+    for (const n of nodes) {
+      let keep: boolean;
+      if (n.parentId) {
+        // Children follow their container (parents precede children).
+        keep = kept.has(n.parentId);
+      } else {
+        const nw = n.width ?? n.measured?.width ?? NODE_WIDTH;
+        const nh = n.height ?? n.measured?.height ?? NODE_HEIGHT;
+        const { x, y } = n.position;
+        keep = !(x > w.x + w.width || y > w.y + w.height || x + nw < w.x || y + nh < w.y);
+      }
+      if (keep || pinned.has(n.id)) {
+        kept.add(n.id);
+        out.push(n);
+      }
+    }
+    return out;
+  }, [canvasMode, largeLayer, cullWindow, nodes, tourHighlightedNodeIds, selectedNodeId]);
 
   useEffect(() => {
     setNodes(initialNodes);
@@ -1182,12 +941,27 @@ function GraphViewInner() {
     if (!pendingFitRef.current) return;
     if (nodes.length === 0) return;
     pendingFitRef.current = false;
+    // Large layers are grid-packed (see ELK_GRID_THRESHOLD) and would fit
+    // thousands of nodes on screen, each a DOM element. Fit the top-left
+    // block instead (largest containers first); zooming out shows the rest.
+    // Rows can be tens of thousands of px wide, so rank by distance from the
+    // top-left corner in a 16:9 frame rather than by row.
+    // The bounds come from layout positions and sizes, not from React Flow:
+    // nodes hidden for canvas mode are never measured, and fitView would
+    // treat them as zero-size points and zoom all the way in.
+    const corner = (n: Node) => Math.max(n.position.x / 16, n.position.y / 9);
+    const topLevel = nodes.filter((n) => !n.parentId);
+    const block =
+      nodes.length > ELK_GRID_THRESHOLD
+        ? [...topLevel].sort((a, b) => corner(a) - corner(b)).slice(0, LARGE_LAYER_FIT_NODES)
+        : null;
     // One frame so React Flow has positioned the nodes before fit.
     const raf = requestAnimationFrame(() => {
-      fitView({ duration: 400, padding: 0.2 });
+      if (block) fitBounds(layoutBounds(block), { duration: 400, padding: 0.2 });
+      else fitView({ duration: 400, padding: 0.2 });
     });
     return () => cancelAnimationFrame(raf);
-  }, [nodes, fitView]);
+  }, [nodes, fitView, fitBounds]);
 
   // Lock viewport onto a container the user just manually expanded so it
   // appears to expand in place rather than getting yanked off-screen by
@@ -1276,6 +1050,9 @@ function GraphViewInner() {
   // (so a user who manually collapses a container at zoom > 1 can pan
   // around without seeing it pop back open).
   const prevZoomRef = useRef<number | null>(null);
+  // Latest nodes for the zoom handler without changing its identity.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
   const onMove = useCallback(
     (event: MouseEvent | TouchEvent | null) => {
       if (event === null) return; // programmatic — skip
@@ -1290,9 +1067,26 @@ function GraphViewInner() {
         if (vp.zoom <= 1.0) return;
         // Only fire when zoom actually increased — pan and zoom-out are no-ops.
         if (prev !== null && vp.zoom <= prev) return;
+        // Expand only collapsed containers on screen, a few at a time.
+        // Expanding every container in the layer ran Stage 2 layout for all
+        // of them at once (hundreds on a large layer: a multi-second stall).
         const expanded = useDashboardStore.getState().expandedContainers;
-        for (const cid of containerIds) {
-          if (!expanded.has(cid)) expandContainer(cid);
+        const el = canvasRef.current;
+        const minX = -vp.x / vp.zoom;
+        const minY = -vp.y / vp.zoom;
+        const maxX = minX + (el?.clientWidth ?? 0) / vp.zoom;
+        const maxY = minY + (el?.clientHeight ?? 0) / vp.zoom;
+        const ids = new Set(containerIds);
+        let budget = AUTO_EXPAND_MAX;
+        for (const n of nodesRef.current) {
+          if (budget === 0) break;
+          if (!ids.has(n.id) || expanded.has(n.id)) continue;
+          const w = n.width ?? n.measured?.width ?? 0;
+          const h = n.height ?? n.measured?.height ?? 0;
+          const { x, y } = n.position;
+          if (x > maxX || y > maxY || x + w < minX || y + h < minY) continue;
+          expandContainer(n.id);
+          budget--;
         }
       }, 200);
     },
@@ -1327,11 +1121,27 @@ function GraphViewInner() {
     [navigationLevel, drillIntoLayer, selectNode],
   );
 
-  const onPaneClick = useCallback(() => {
-    selectNode(null);
-  }, [selectNode]);
+  const onPaneClick = useCallback(
+    (event: React.MouseEvent) => {
+      // Canvas mode has no DOM nodes to click: zoom into the one under the
+      // pointer instead, where it becomes a regular node again.
+      if (canvasGeometry && canvasMode) {
+        const p = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        if (hitTest(canvasGeometry, p.x, p.y)) {
+          setCenter(p.x, p.y, { zoom: 0.8, duration: 300 });
+          return;
+        }
+      }
+      selectNode(null);
+    },
+    [selectNode, canvasGeometry, canvasMode, screenToFlowPosition, setCenter],
+  );
 
-  if (!graph) {
+  // Manifest-only overview: a layer drilled into before the full graph
+  // arrives shows a loading pill until it does.
+  const graphPending = !graph && navigationLevel === "layer-detail";
+
+  if (!graph && !hasManifest) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-canvas">
         <p className="text-sm text-muted-foreground">No knowledge graph loaded</p>
@@ -1361,8 +1171,8 @@ function GraphViewInner() {
         </div>
       )}
       <ReactFlow
-        nodes={nodes}
-        edges={edges}
+        nodes={flowNodes}
+        edges={flowEdges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={onNodeClick}
@@ -1378,7 +1188,7 @@ function GraphViewInner() {
         elementsSelectable={false}
         onlyRenderVisibleElements
         fitView
-        fitViewOptions={{ minZoom: 0.01, padding: 0.1 }}
+        fitViewOptions={{ minZoom: 0.01, padding: 0.1, includeHiddenNodes: true }}
         minZoom={0.01}
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
@@ -1401,12 +1211,24 @@ function GraphViewInner() {
         <TourFitView />
         <SelectedNodeFitView />
         <ZoomLod target={canvasRef} />
+        {canvasGeometry && (
+          <LowZoomCanvas
+            geo={canvasGeometry}
+            drawNodes={canvasMode}
+            theme={resolvedTheme}
+            nodeToContainer={nodeToContainer}
+          />
+        )}
       </ReactFlow>
-      {(layoutStatus === "computing" || tourFitPending) && (
+      {(layoutStatus === "computing" || tourFitPending || graphPending) && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
           <div className="flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
             <Loader2 className="size-3.5 animate-spin" />
-            {tourFitPending ? "Locating tour highlight…" : "Computing layout…"}
+            {tourFitPending
+              ? "Locating tour highlight…"
+              : graphPending
+                ? "Loading graph…"
+                : "Computing layout…"}
           </div>
         </div>
       )}

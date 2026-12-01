@@ -117,7 +117,8 @@ async function checkDashboard(browser, name, port) {
 
   const t1 = Date.now();
   await page.click('.react-flow__node[data-id="layer-0"]');
-  await page.waitForSelector('.react-flow__node-custom', { timeout: TIMEOUT_MS });
+  // Large layers open below the LOD zoom, drawn on a canvas instead of DOM nodes.
+  await page.waitForSelector('.react-flow__node-custom, .react-flow__node-container, [data-testid="layer-canvas"]', { timeout: TIMEOUT_MS });
   await page.waitForFunction(() => !document.body.innerText.includes('Computing layout'), null, {
     timeout: TIMEOUT_MS,
   });

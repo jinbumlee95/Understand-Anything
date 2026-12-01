@@ -13,29 +13,44 @@ export interface SearchClient {
   dispose(): void;
 }
 
+export function canUseWorkers(): boolean {
+  return typeof window !== "undefined" && typeof Worker !== "undefined";
+}
+
+export function newSearchWorker(): Worker {
+  return new Worker(new URL("../workers/search.worker.ts", import.meta.url), {
+    type: "module",
+  });
+}
+
 export function createSearchClient(nodes: GraphNode[]): SearchClient {
-  const canUseWorker = typeof window !== "undefined" && typeof Worker !== "undefined";
-  if (!canUseWorker) {
+  if (!canUseWorkers()) {
     const engine = new SearchEngine(nodes);
     return {
       search: async (query) => engine.search(query),
       dispose: () => {},
     };
   }
-
-  const worker = new Worker(new URL("../workers/search.worker.ts", import.meta.url), {
-    type: "module",
-  });
+  const worker = newSearchWorker();
   worker.postMessage({ kind: "index", nodes });
+  return wrapSearchWorker(worker);
+}
+
+/** Search through a worker that already holds (or is building) the index. */
+export function wrapSearchWorker(worker: Worker): SearchClient {
   let seq = 0;
   const pending = new Map<number, (r: SearchResult[] | null) => void>();
-  worker.onmessage = (event: MessageEvent<{ id: number; results: SearchResult[] }>) => {
-    const { id, results } = event.data;
-    const resolve = pending.get(id);
-    if (!resolve) return;
-    pending.delete(id);
-    resolve(id === seq ? results : null);
-  };
+  worker.addEventListener(
+    "message",
+    (event: MessageEvent<{ kind?: string; id: number; results: SearchResult[] }>) => {
+      if (event.data?.kind !== "results") return;
+      const { id, results } = event.data;
+      const resolve = pending.get(id);
+      if (!resolve) return;
+      pending.delete(id);
+      resolve(id === seq ? results : null);
+    },
+  );
 
   return {
     search(query) {
