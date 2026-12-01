@@ -266,7 +266,7 @@ export function autoFixGraph(data: Record<string, unknown>): {
           message: `nodes[${i}] ("${name}"): missing "complexity" — defaulted to "moderate"`,
           path: `nodes[${i}].complexity`,
         });
-      } else if (typeof n.complexity === "string" && n.complexity in COMPLEXITY_ALIASES) {
+      } else if (typeof n.complexity === "string" && Object.hasOwn(COMPLEXITY_ALIASES, n.complexity)) {
         const original = n.complexity;
         n.complexity = COMPLEXITY_ALIASES[n.complexity];
         issues.push({
@@ -328,7 +328,7 @@ export function autoFixGraph(data: Record<string, unknown>): {
           message: `edges[${i}]: missing "direction" — defaulted to "forward"`,
           path: `edges[${i}].direction`,
         });
-      } else if (e.direction in DIRECTION_ALIASES) {
+      } else if (Object.hasOwn(DIRECTION_ALIASES, e.direction)) {
         const original = e.direction;
         e.direction = DIRECTION_ALIASES[e.direction as string];
         issues.push({
@@ -541,7 +541,7 @@ export function normalizeGraph(data: unknown): unknown {
         typeof node === "object" &&
         node !== null &&
         typeof node.type === "string" &&
-        node.type in nodeAliases
+        Object.hasOwn(nodeAliases, node.type)
       ) {
         return { ...node, type: nodeAliases[node.type] };
       }
@@ -555,7 +555,7 @@ export function normalizeGraph(data: unknown): unknown {
         typeof edge === "object" &&
         edge !== null &&
         typeof edge.type === "string" &&
-        edge.type in edgeAliases
+        Object.hasOwn(edgeAliases, edge.type)
       ) {
         return { ...edge, type: edgeAliases[edge.type] };
       }
@@ -728,8 +728,17 @@ export function validateGraph(data: unknown): ValidationResult {
     }
   }
 
+  // Keep `kind`: alias tables depend on it, so dropping it made
+  // validate(validate(designGraph)) rewrite design "page" nodes to "article".
+  const kindValue = typeof fixed.kind === "string" ? fixed.kind.toLowerCase() : undefined;
+  const kind: "codebase" | "knowledge" | "design" | undefined =
+    kindValue === "codebase" || kindValue === "knowledge" || kindValue === "design"
+      ? kindValue
+      : undefined;
+
   const graph = {
     version: typeof fixed.version === "string" ? fixed.version : "1.0.0",
+    ...(kind && { kind }),
     project: projectResult.data,
     nodes: validNodes,
     edges: validEdges,

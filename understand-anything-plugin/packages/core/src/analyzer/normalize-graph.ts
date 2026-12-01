@@ -25,6 +25,16 @@ const TYPE_TO_PREFIX: Record<string, string> = {
 };
 
 /**
+ * Own-property lookup. Plain-object maps inherit `constructor`, `toString`,
+ * etc., so `MAP[key]` on LLM-provided keys could return Object.prototype
+ * members (e.g. a node of type "constructor" produced the id
+ * "function Object() { [native code] }:…").
+ */
+function lookup(map: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
+/**
  * Strips all non-valid prefixes from an ID, returning the bare path
  * and the first valid prefix found (if any).
  */
@@ -56,6 +66,13 @@ function stripToValidPrefix(id: string): { prefix: string | null; path: string }
   return { prefix: null, path: remaining };
 }
 
+function peelRepeated(id: string, prefix: string): string {
+  const head = `${prefix}:`;
+  let path = id;
+  while (path.startsWith(head)) path = path.slice(head.length);
+  return path;
+}
+
 /**
  * Normalizes a node ID to the canonical `type:path` format.
  * Handles: double-prefixed IDs, project-name-prefixed IDs, bare paths.
@@ -68,14 +85,35 @@ export function normalizeNodeId(
   const trimmed = id.trim();
   if (!trimmed) return trimmed;
 
-  const expectedPrefix = TYPE_TO_PREFIX[node.type];
-  const { prefix, path } = stripToValidPrefix(trimmed);
+  const expectedPrefix = lookup(TYPE_TO_PREFIX, node.type);
+  // An id that already carries the node's own prefix only has repeated
+  // copies of that prefix peeled. Generic peeling would treat a flow slug
+  // or path segment that happens to be a type name ("service", "config")
+  // as a second prefix and rewrite `step:service:…` into `service:…`.
+  const { prefix, path } =
+    expectedPrefix && trimmed.startsWith(`${expectedPrefix}:`)
+      ? { prefix: expectedPrefix, path: peelRepeated(trimmed, expectedPrefix) }
+      : stripToValidPrefix(trimmed);
 
   if (prefix) {
     // For step nodes with filePath, reconstruct as step:flowSlug:filePath:stepSlug.
     // Keeps the flow discriminator to avoid collisions when two flows
     // have a same-named step in the same file.
     if (node.type === "step" && node.filePath) {
+      // Already canonical (`[flow:]filePath:slug`)? Split around the file
+      // path instead of taking the last two segments; otherwise a bare-path
+      // step re-normalized on the next run grew an extra segment each pass.
+      const marker = `${node.filePath}:`;
+      const at = path.startsWith(marker) ? 0 : path.indexOf(`:${marker}`) + 1;
+      if (at === 0 && path.startsWith(marker) || at > 0) {
+        const flowSlug = at === 0 ? "" : path.slice(0, at - 1);
+        const stepSlug = path.slice(at + marker.length);
+        if (stepSlug) {
+          return flowSlug
+            ? `${prefix}:${flowSlug}:${node.filePath}:${stepSlug}`
+            : `${prefix}:${node.filePath}:${stepSlug}`;
+        }
+      }
       const segments = path.split(":");
       const stepSlug = segments.length > 0 ? segments[segments.length - 1] : path;
       const flowSlug = segments.length > 1 ? segments[segments.length - 2] : "";
@@ -137,7 +175,7 @@ export function normalizeComplexity(
   if (typeof value === "string") {
     const lower = value.toLowerCase().trim();
     if (VALID_COMPLEXITIES.has(lower)) return lower as "simple" | "moderate" | "complex";
-    const aliased = COMPLEXITY_STRING_MAP[lower];
+    const aliased = lookup(COMPLEXITY_STRING_MAP, lower);
     if (aliased) return aliased as "simple" | "moderate" | "complex";
     return "moderate";
   }
@@ -186,7 +224,8 @@ function inferTypeFromId(id: string): string {
   const colonIdx = id.indexOf(":");
   if (colonIdx > 0) {
     const prefix = id.slice(0, colonIdx);
-    if (prefix in PREFIX_TO_TYPE) return PREFIX_TO_TYPE[prefix];
+    const type = lookup(PREFIX_TO_TYPE, prefix);
+    if (type) return type;
   }
   return "file";
 }
