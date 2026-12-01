@@ -1,6 +1,6 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { findChild, findChildren } from "./base-extractor.js";
+import { findChild, findChildren, walkCallGraph } from "./base-extractor.js";
 
 /**
  * Extract parameter names from a Rust `parameters` node.
@@ -161,48 +161,10 @@ export class RustExtractor implements LanguageExtractor {
   }
 
   extractCallGraph(rootNode: TreeSitterNode): CallGraphEntry[] {
-    const entries: CallGraphEntry[] = [];
-    const functionStack: string[] = [];
-
-    const walkForCalls = (node: TreeSitterNode) => {
-      let pushedName = false;
-
-      // Track entering function_item declarations
-      if (node.type === "function_item") {
-        const nameNode = node.childForFieldName("name");
-        if (nameNode) {
-          functionStack.push(nameNode.text);
-          pushedName = true;
-        }
-      }
-
-      // Extract call expressions
-      if (node.type === "call_expression") {
-        if (functionStack.length > 0) {
-          const callee = this.extractCalleeName(node);
-          if (callee) {
-            entries.push({
-              caller: functionStack[functionStack.length - 1],
-              callee,
-              lineNumber: node.startPosition.row + 1,
-            });
-          }
-        }
-      }
-
-      for (let i = 0; i < node.childCount; i++) {
-        const child = node.child(i);
-        if (child) walkForCalls(child);
-      }
-
-      if (pushedName) {
-        functionStack.pop();
-      }
-    };
-
-    walkForCalls(rootNode);
-
-    return entries;
+    return walkCallGraph(rootNode, {
+      functionName: (node) => (node.type === "function_item" ? node.childForFieldName("name")?.text : null),
+      callee: (node) => (node.type === "call_expression" ? this.extractCalleeName(node) || null : null),
+    });
   }
 
   // ---- Private helpers ----

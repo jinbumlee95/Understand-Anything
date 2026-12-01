@@ -1,6 +1,6 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { findChild, findChildren } from "./base-extractor.js";
+import { findChild, findChildren, walkCallGraph } from "./base-extractor.js";
 
 /** Node types that declare a Scala type (all map to `classes` in the graph). */
 const TYPE_DEFINITION_KINDS = new Set([
@@ -173,41 +173,10 @@ export class ScalaExtractor implements LanguageExtractor {
   }
 
   extractCallGraph(rootNode: TreeSitterNode): CallGraphEntry[] {
-    const entries: CallGraphEntry[] = [];
-    const functionStack: string[] = [];
-
-    const walk = (node: TreeSitterNode) => {
-      let pushed = false;
-
-      if (node.type === "function_definition") {
-        const name = extractDeclarationName(node);
-        if (name) {
-          functionStack.push(name);
-          pushed = true;
-        }
-      }
-
-      if (functionStack.length > 0) {
-        const callee = this.extractCallLikeName(node);
-        if (callee) {
-          entries.push({
-            caller: functionStack[functionStack.length - 1],
-            callee,
-            lineNumber: node.startPosition.row + 1,
-          });
-        }
-      }
-
-      for (let i = 0; i < node.childCount; i++) {
-        const child = node.child(i);
-        if (child) walk(child);
-      }
-
-      if (pushed) functionStack.pop();
-    };
-
-    walk(rootNode);
-    return entries;
+    return walkCallGraph(rootNode, {
+      functionName: (node) => (node.type === "function_definition" ? extractDeclarationName(node) || null : null),
+      callee: (node) => this.extractCallLikeName(node) || null,
+    });
   }
 
   // ---- Private helpers ----

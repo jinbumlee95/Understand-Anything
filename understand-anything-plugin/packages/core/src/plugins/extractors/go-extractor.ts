@@ -1,6 +1,6 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { findChild, findChildren } from "./base-extractor.js";
+import { findChild, findChildren, walkCallGraph } from "./base-extractor.js";
 
 /**
  * Extract parameter names from a Go `parameter_list` node.
@@ -128,52 +128,13 @@ export class GoExtractor implements LanguageExtractor {
   }
 
   extractCallGraph(rootNode: TreeSitterNode): CallGraphEntry[] {
-    const entries: CallGraphEntry[] = [];
-    const functionStack: string[] = [];
-
-    const walkForCalls = (node: TreeSitterNode) => {
-      let pushedName = false;
-
-      // Track entering function/method declarations
-      if (node.type === "function_declaration") {
-        const nameNode = node.childForFieldName("name");
-        if (nameNode) {
-          functionStack.push(nameNode.text);
-          pushedName = true;
-        }
-      } else if (node.type === "method_declaration") {
-        const nameNode = node.childForFieldName("name");
-        if (nameNode) {
-          functionStack.push(nameNode.text);
-          pushedName = true;
-        }
-      }
-
-      // Extract call expressions
-      if (node.type === "call_expression") {
-        const calleeNode = node.childForFieldName("function");
-        if (calleeNode && functionStack.length > 0) {
-          entries.push({
-            caller: functionStack[functionStack.length - 1],
-            callee: calleeNode.text,
-            lineNumber: node.startPosition.row + 1,
-          });
-        }
-      }
-
-      for (let i = 0; i < node.childCount; i++) {
-        const child = node.child(i);
-        if (child) walkForCalls(child);
-      }
-
-      if (pushedName) {
-        functionStack.pop();
-      }
-    };
-
-    walkForCalls(rootNode);
-
-    return entries;
+    return walkCallGraph(rootNode, {
+      functionName: (node) =>
+        node.type === "function_declaration" || node.type === "method_declaration"
+          ? node.childForFieldName("name")?.text
+          : null,
+      callee: (node) => (node.type === "call_expression" ? node.childForFieldName("function")?.text : null),
+    });
   }
 
   // ---- Private helpers ----

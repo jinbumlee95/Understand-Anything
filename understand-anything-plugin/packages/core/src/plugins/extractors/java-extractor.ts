@@ -1,6 +1,6 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { findChild, findChildren } from "./base-extractor.js";
+import { findChild, findChildren, walkCallGraph } from "./base-extractor.js";
 
 /**
  * Extract parameter names from a Java `formal_parameters` node.
@@ -127,65 +127,22 @@ export class JavaExtractor implements LanguageExtractor {
   }
 
   extractCallGraph(rootNode: TreeSitterNode): CallGraphEntry[] {
-    const entries: CallGraphEntry[] = [];
-    const functionStack: string[] = [];
-
-    const walkForCalls = (node: TreeSitterNode) => {
-      let pushedName = false;
-
-      // Track entering method/constructor declarations
-      if (
-        node.type === "method_declaration" ||
-        node.type === "constructor_declaration"
-      ) {
-        const nameNode = node.childForFieldName("name");
-        if (nameNode) {
-          functionStack.push(nameNode.text);
-          pushedName = true;
-        }
-      }
-
-      // Extract method invocations: e.g. fetchFromDb(limit), System.out.println(msg)
-      if (node.type === "method_invocation") {
-        if (functionStack.length > 0) {
-          const callee = this.extractMethodInvocationName(node);
-          if (callee) {
-            entries.push({
-              caller: functionStack[functionStack.length - 1],
-              callee,
-              lineNumber: node.startPosition.row + 1,
-            });
-          }
-        }
-      }
-
-      // Extract object creation: e.g. new Foo()
-      if (node.type === "object_creation_expression") {
-        if (functionStack.length > 0) {
+    return walkCallGraph(rootNode, {
+      functionName: (node) =>
+        node.type === "method_declaration" || node.type === "constructor_declaration"
+          ? node.childForFieldName("name")?.text
+          : null,
+      callee: (node) => {
+        // e.g. fetchFromDb(limit), System.out.println(msg)
+        if (node.type === "method_invocation") return this.extractMethodInvocationName(node) || null;
+        // e.g. new Foo()
+        if (node.type === "object_creation_expression") {
           const typeNode = node.childForFieldName("type");
-          if (typeNode) {
-            entries.push({
-              caller: functionStack[functionStack.length - 1],
-              callee: `new ${typeNode.text}`,
-              lineNumber: node.startPosition.row + 1,
-            });
-          }
+          return typeNode ? `new ${typeNode.text}` : null;
         }
-      }
-
-      for (let i = 0; i < node.childCount; i++) {
-        const child = node.child(i);
-        if (child) walkForCalls(child);
-      }
-
-      if (pushedName) {
-        functionStack.pop();
-      }
-    };
-
-    walkForCalls(rootNode);
-
-    return entries;
+        return null;
+      },
+    });
   }
 
   // ---- Private helpers ----

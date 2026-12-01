@@ -1,6 +1,6 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { findChild, findChildren } from "./base-extractor.js";
+import { findChild, findChildren, walkCallGraph } from "./base-extractor.js";
 
 /**
  * Extract parameter names from a Python `parameters` node.
@@ -142,50 +142,13 @@ export class PythonExtractor implements LanguageExtractor {
   }
 
   extractCallGraph(rootNode: TreeSitterNode): CallGraphEntry[] {
-    const entries: CallGraphEntry[] = [];
-    const functionStack: string[] = [];
-
-    const walkForCalls = (node: TreeSitterNode) => {
-      let pushedName = false;
-
-      // Track entering function/method definitions
-      if (node.type === "function_definition") {
-        const nameNode = node.childForFieldName("name");
-        if (nameNode) {
-          functionStack.push(nameNode.text);
-          pushedName = true;
-        }
-      }
-
-      // Extract call expressions
-      if (node.type === "call") {
-        const calleeNode = node.children.find(
-          (c) =>
-            c.type === "identifier" ||
-            c.type === "attribute",
-        );
-        if (calleeNode && functionStack.length > 0) {
-          entries.push({
-            caller: functionStack[functionStack.length - 1],
-            callee: calleeNode.text,
-            lineNumber: node.startPosition.row + 1,
-          });
-        }
-      }
-
-      for (let i = 0; i < node.childCount; i++) {
-        const child = node.child(i);
-        if (child) walkForCalls(child);
-      }
-
-      if (pushedName) {
-        functionStack.pop();
-      }
-    };
-
-    walkForCalls(rootNode);
-
-    return entries;
+    return walkCallGraph(rootNode, {
+      functionName: (node) => (node.type === "function_definition" ? node.childForFieldName("name")?.text : null),
+      callee: (node) =>
+        node.type === "call"
+          ? node.children.find((c) => c.type === "identifier" || c.type === "attribute")?.text
+          : null,
+    });
   }
 
   // ---- Private helpers ----

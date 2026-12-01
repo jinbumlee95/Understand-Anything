@@ -1,6 +1,6 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { findChild, findChildren } from "./base-extractor.js";
+import { findChild, findChildren, walkCallGraph } from "./base-extractor.js";
 
 /**
  * Extract parameter names from a C# `parameter_list` node.
@@ -138,66 +138,22 @@ export class CSharpExtractor implements LanguageExtractor {
   }
 
   extractCallGraph(rootNode: TreeSitterNode): CallGraphEntry[] {
-    const entries: CallGraphEntry[] = [];
-    const functionStack: string[] = [];
-
-    const walkForCalls = (node: TreeSitterNode) => {
-      let pushedName = false;
-
-      // Track entering method/constructor declarations
-      if (
-        node.type === "method_declaration" ||
-        node.type === "constructor_declaration"
-      ) {
-        const nameNode = node.childForFieldName("name");
-        if (nameNode) {
-          functionStack.push(nameNode.text);
-          pushedName = true;
-        }
-      }
-
-      // Extract method invocations: e.g. FetchFromDb(limit), Console.WriteLine(msg)
-      if (node.type === "invocation_expression") {
-        if (functionStack.length > 0) {
-          const callee = extractInvocationName(node);
-          if (callee) {
-            entries.push({
-              caller: functionStack[functionStack.length - 1],
-              callee,
-              lineNumber: node.startPosition.row + 1,
-            });
-          }
-        }
-      }
-
-      // Extract object creation: e.g. new Foo()
-      if (node.type === "object_creation_expression") {
-        if (functionStack.length > 0) {
-          // The type is the child after `new` — can be identifier or generic_name
+    return walkCallGraph(rootNode, {
+      functionName: (node) =>
+        node.type === "method_declaration" || node.type === "constructor_declaration"
+          ? node.childForFieldName("name")?.text
+          : null,
+      callee: (node) => {
+        // e.g. FetchFromDb(limit), Console.WriteLine(msg)
+        if (node.type === "invocation_expression") return extractInvocationName(node) || null;
+        // e.g. new Foo() — the type is an identifier or generic_name child
+        if (node.type === "object_creation_expression") {
           const typeNode = findChild(node, "identifier") ?? findChild(node, "generic_name");
-          if (typeNode) {
-            entries.push({
-              caller: functionStack[functionStack.length - 1],
-              callee: `new ${typeNode.text}`,
-              lineNumber: node.startPosition.row + 1,
-            });
-          }
+          return typeNode ? `new ${typeNode.text}` : null;
         }
-      }
-
-      for (let i = 0; i < node.childCount; i++) {
-        const child = node.child(i);
-        if (child) walkForCalls(child);
-      }
-
-      if (pushedName) {
-        functionStack.pop();
-      }
-    };
-
-    walkForCalls(rootNode);
-
-    return entries;
+        return null;
+      },
+    });
   }
 
   // ---- Private helpers ----
