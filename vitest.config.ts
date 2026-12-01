@@ -11,6 +11,18 @@ import path from 'node:path';
 // invoked separately via `pnpm --filter @understand-anything/core test`; its
 // files are excluded here to avoid double-counting.
 export default defineConfig({
+  // Skill scripts start with `#!/usr/bin/env node`; Vite's module wrapper
+  // can't take a hashbang, so tests that import their exports would fail
+  // to parse. Turn it into a comment (same line count, same positions).
+  plugins: [
+    {
+      name: 'strip-hashbang',
+      transform(code: string, id: string) {
+        if (id.endsWith('.mjs') && code.startsWith('#!')) return { code: `//${code.slice(2)}`, map: null };
+        return undefined;
+      },
+    },
+  ],
   // Dashboard sources use the shadcn `@/` alias (see the dashboard's vite config).
   resolve: {
     alias: {

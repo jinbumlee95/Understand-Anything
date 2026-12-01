@@ -20,8 +20,9 @@
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { buildPathIndex, normalizeAssembled, normalizeTour } from './finalize-incremental.mjs';
+import { atomicWriteJson, readJson } from './shared.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(__dirname, '../..');
@@ -35,18 +36,6 @@ try {
 }
 
 const { resolveUaDir } = core;
-
-function readJson(path) {
-  return JSON.parse(readFileSync(path, 'utf-8'));
-}
-
-function atomicWriteJson(path, value) {
-  const tempPath = `${path}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, 'utf-8');
-  renameSync(tempPath, path);
-  // Verify the durable target, not the temporary file.
-  JSON.parse(readFileSync(path, 'utf-8'));
-}
 
 const args = process.argv.slice(2);
 if (args.length !== 1 || args[0].startsWith('--')) {

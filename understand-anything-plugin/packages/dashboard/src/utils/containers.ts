@@ -147,9 +147,15 @@ function buildContainers(
   let containers: DerivedContainer[];
 
   if (useCommunity) {
+    // Feed Louvain a canonical order and number communities by their
+    // smallest member id. Louvain's raw community numbers follow input
+    // order, so a reordered graph (e.g. after an incremental update) used
+    // to rename "Cluster A" to "Cluster C" and change container ids.
+    const byString = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const edgeKey = (e: GraphEdge) => `${e.source}\u0000${e.target}\u0000${e.type}`;
     const communities = detectCommunities(
-      nodes.map((n) => n.id),
-      edges,
+      nodes.map((n) => n.id).sort(byString),
+      [...edges].sort((a, b) => byString(edgeKey(a), edgeKey(b))),
     );
     const byCommunity = new Map<number, string[]>();
     for (const [nodeId, cid] of communities) {
@@ -157,9 +163,11 @@ function buildContainers(
       arr.push(nodeId);
       byCommunity.set(cid, arr);
     }
-    const sorted = [...byCommunity.entries()].sort((a, b) => a[0] - b[0]);
-    containers = sorted.map(([cid, ids], i) => ({
-      id: `container:cluster-${cid}`,
+    const sorted = [...byCommunity.values()]
+      .map((ids) => ids.sort(byString))
+      .sort((a, b) => byString(a[0], b[0]));
+    containers = sorted.map((ids, i) => ({
+      id: `container:cluster-${i}`,
       // A-Z for the first 26, then numeric. Avoids `String.fromCharCode(65+i)`
       // wrapping into `[`, `\`, `]` ... once the cluster count exceeds 26.
       name: i < 26

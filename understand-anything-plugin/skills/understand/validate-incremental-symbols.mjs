@@ -1,10 +1,15 @@
 /** Shared merge/finalize gate. Reports evidence; never restores old graph data. */
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { atomicWriteJson, normalizeRelativePath, readJson } from './shared.mjs';
+export { readJson, atomicWriteJson };
+
+/** Kept for callers of the old name. */
+export const normalizePath = normalizeRelativePath;
 
 const skillDir = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(skillDir, '../..');
@@ -23,22 +28,6 @@ async function getCore() {
 
 export async function getIntermediateDir(projectRoot) {
   return join((await getCore()).resolveUaDir(projectRoot), 'intermediate');
-}
-
-export function readJson(path) {
-  return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-export function atomicWriteJson(path, value) {
-  const temp = `${path}.tmp-${process.pid}`;
-  writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(temp, path);
-}
-
-export function normalizePath(value) {
-  if (typeof value !== 'string' || !value || isAbsolute(value)) return null;
-  const path = (process.platform === 'win32' ? value.replaceAll('\\', '/') : value).replace(/^\.\//, '');
-  return path.split('/').includes('..') ? null : path;
 }
 
 export function symbolKind(node) {

@@ -21,20 +21,11 @@
  */
 
 import { createRequire } from 'node:module';
-import { dirname, basename, isAbsolute, join, resolve } from 'node:path';
+import { dirname, basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { atomicWriteJson, normalizeRelativePath, readJson } from './shared.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(__dirname, '../..');
@@ -81,14 +72,6 @@ function sorted(values) {
   return [...new Set(values)].sort(comparePaths);
 }
 
-function normalizeRelativePath(value) {
-  if (typeof value !== 'string' || value.length === 0 || isAbsolute(value)) return null;
-  const platformPath = process.platform === 'win32' ? value.replaceAll('\\', '/') : value;
-  const posix = platformPath.replace(/^\.\//, '');
-  if (!posix || posix.split('/').some(part => part === '..')) return null;
-  return posix;
-}
-
 function isGeneratedArtifact(path) {
   return GENERATED_ROOTS.has(path.split('/')[0]);
 }
@@ -99,21 +82,6 @@ function isImportResolverConfig(path) {
     || name === 'go.mod'
     || name === 'composer.json'
     || name === 'Package.swift';
-}
-
-function readJson(path, fallback = null) {
-  if (!existsSync(path)) return fallback;
-  try {
-    return JSON.parse(readFileSync(path, 'utf-8'));
-  } catch (error) {
-    throw new Error(`Could not parse ${path}: ${error.message}`);
-  }
-}
-
-function atomicWriteJson(path, value) {
-  const tempPath = `${path}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, 'utf-8');
-  renameSync(tempPath, path);
 }
 
 function clearIncrementalScratch(intermediateDir) {
@@ -384,7 +352,7 @@ function runScan(projectRoot, outputPath, excludePatterns) {
   const args = [SCAN_SCRIPT, projectRoot, outputPath, '--exclude-analysis-data'];
   if (excludePatterns.length > 0) args.push('--exclude', excludePatterns.join(','));
   run(process.execPath, args);
-  return readJson(outputPath);
+  return readJson(outputPath, null);
 }
 
 function refreshImportMap({ projectRoot, intermediateDir, previousScan, currentScan, analysisPaths }) {
@@ -396,7 +364,7 @@ function refreshImportMap({ projectRoot, intermediateDir, previousScan, currentS
     analysisPaths,
   });
   run(process.execPath, [IMPORT_SCRIPT, inputPath, outputPath]);
-  const extraction = readJson(outputPath);
+  const extraction = readJson(outputPath, null);
   const failures = Array.isArray(extraction?.failures) ? extraction.failures : [];
   if (failures.length > 0) {
     const preview = failures
@@ -688,7 +656,7 @@ async function main() {
     version: 1, baseCommit, headCommit, files: symbolFiles,
   });
   const retryPath = join(intermediateDir, 'incremental-symbol-retry.json');
-  const retry = readJson(retryPath);
+  const retry = readJson(retryPath, null);
   if (retry && (retry.baseCommit !== baseCommit || retry.headCommit !== headCommit)) {
     unlinkSync(retryPath);
   } else if (retry) {

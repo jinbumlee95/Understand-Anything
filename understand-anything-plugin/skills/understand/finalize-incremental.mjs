@@ -13,17 +13,11 @@
  */
 
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  existsSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { validateIncrementalSymbols, formatSymbolReport } from './validate-incremental-symbols.mjs';
+import { atomicWriteJson, normalizeRelativePath, readJson } from './shared.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(__dirname, '../..');
@@ -57,27 +51,6 @@ const WHOLE_FILE_TYPES = new Set([
   'schema',
   'resource',
 ]);
-
-function readJson(path, fallback = null) {
-  if (!existsSync(path)) return fallback;
-  return JSON.parse(readFileSync(path, 'utf-8'));
-}
-
-function atomicWriteJson(path, value) {
-  const tempPath = `${path}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, 'utf-8');
-  renameSync(tempPath, path);
-  // Verify the durable target, not the temporary file.
-  JSON.parse(readFileSync(path, 'utf-8'));
-}
-
-function normalizeRelativePath(value) {
-  if (typeof value !== 'string' || !value || isAbsolute(value)) return null;
-  const platformPath = process.platform === 'win32' ? value.replaceAll('\\', '/') : value;
-  const path = platformPath.replace(/^\.\//, '');
-  if (!path || path.split('/').some(part => part === '..')) return null;
-  return path;
-}
 
 function unwrap(value, key) {
   return Array.isArray(value) ? value : Array.isArray(value?.[key]) ? value[key] : [];
@@ -402,8 +375,8 @@ async function main() {
   const projectRoot = realpathSync(args[0]);
   const uaDir = resolveUaDir(projectRoot);
   const intermediateDir = join(uaDir, 'intermediate');
-  const plan = readJson(join(intermediateDir, 'incremental-plan.json'));
-  const patch = readJson(join(intermediateDir, 'fingerprint-patch.json'));
+  const plan = readJson(join(intermediateDir, 'incremental-plan.json'), null);
+  const patch = readJson(join(intermediateDir, 'fingerprint-patch.json'), null);
   const scan = readJson(join(intermediateDir, 'scan-result.json'), { totalFiles: 0 });
   if (!plan || !patch) throw new Error('Incremental plan or fingerprint patch is missing');
   if (patch.baseCommit !== plan.baseCommit || patch.headCommit !== plan.headCommit) {
@@ -449,7 +422,7 @@ async function main() {
 
   if (plan.action !== 'SKIP') {
     const baseGraph = previousGraph ?? {};
-    const assembledRaw = readJson(join(intermediateDir, 'assembled-graph.json'));
+    const assembledRaw = readJson(join(intermediateDir, 'assembled-graph.json'), null);
     if (!assembledRaw || !Array.isArray(assembledRaw.nodes) || !Array.isArray(assembledRaw.edges)) {
       throw new Error('assembled-graph.json is missing or invalid; baseline not advanced');
     }
@@ -476,10 +449,10 @@ async function main() {
       throw new Error('Architecture update requires tour.json; baseline not advanced');
     }
     const rawLayers = plan.rerunArchitecture
-      ? readJson(join(intermediateDir, 'layers.json'))
+      ? readJson(join(intermediateDir, 'layers.json'), null)
       : baseGraph.layers ?? [];
     const rawTour = plan.rerunTour
-      ? readJson(join(intermediateDir, 'tour.json'))
+      ? readJson(join(intermediateDir, 'tour.json'), null)
       : baseGraph.tour ?? [];
     const now = new Date().toISOString();
     const graph = {
@@ -514,7 +487,7 @@ async function main() {
   const fingerprintsExisted = existsSync(fingerprintPath);
   let fingerprintBackup = null;
   try {
-    if (fingerprintsExisted) fingerprintBackup = readJson(fingerprintPath);
+    if (fingerprintsExisted) fingerprintBackup = readJson(fingerprintPath, null);
     patchFingerprints(uaDir, plan, patch);
     advanceMeta(uaDir, plan, scan.totalFiles);
   } catch (error) {
