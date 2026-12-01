@@ -60,7 +60,7 @@
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { dirname, resolve, join, basename, extname, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
   existsSync,
   lstatSync,
@@ -71,6 +71,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { core } from './shared.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // skills/understand/ -> plugin root is two dirs up
@@ -85,12 +86,6 @@ const require = createRequire(resolve(pluginRoot, 'package.json'));
 // because dynamic import() of raw "C:\..." paths throws
 // ERR_UNSUPPORTED_ESM_URL_SCHEME (Node parses "C:" as a URL scheme).
 // ---------------------------------------------------------------------------
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
 
 const { createIgnoreFilter, resolveUaDir } = core;
 

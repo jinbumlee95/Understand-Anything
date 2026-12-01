@@ -17,22 +17,11 @@
  *        was removed (atomic temp+rename).
  */
 
-import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { existsSync, realpathSync } from 'node:fs';
-import { atomicWriteJson, normalizeRelativePath, readJson } from './shared.mjs';
+import { atomicWriteJson, core, normalizeRelativePath, readJson } from './shared.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
 
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
 
 const { resolveUaDir } = core;
 

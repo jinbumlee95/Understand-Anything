@@ -28,26 +28,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { runParseTask } from './parse-pool.mjs';
 import { extractExportResults } from './export-extraction.mjs';
 
 
-const __filename = fileURLToPath(import.meta.url);
-const PLUGIN_ROOT = resolve(dirname(__filename), '../..');
-const require = createRequire(resolve(PLUGIN_ROOT, 'package.json'));
 
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(PLUGIN_ROOT, 'packages/core/dist/index.js')).href);
-}
 const { resolveUaDir } = core;
 
 import Graph from 'graphology';
 import louvain from 'graphology-communities-louvain';
+import { core } from './shared.mjs';
 
 /**
  * Extract exported symbol names for every code file (neighborMap symbols).

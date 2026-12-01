@@ -5,7 +5,32 @@
  * same file could get different keys in different stages.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+/**
+ * @understand-anything/core, resolved through the plugin's package.json, with
+ * a direct dist/ fallback for installed plugin-cache layouts where the
+ * workspace link is missing.
+ */
+export const core = await (async () => {
+  // An explicit $PLUGIN_ROOT (set by SKILL.md for some steps) wins over the
+  // script's own location.
+  const envRoot = process.env.PLUGIN_ROOT;
+  const roots = envRoot && existsSync(resolve(envRoot, 'package.json')) ? [envRoot, PLUGIN_ROOT] : [PLUGIN_ROOT];
+  for (const root of roots) {
+    try {
+      const require = createRequire(resolve(root, 'package.json'));
+      return await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
+    } catch {
+      // fall through to the next root / the dist fallback
+    }
+  }
+  return import(pathToFileURL(resolve(roots[0], 'packages/core/dist/index.js')).href);
+})();
 
 /**
  * Canonical project-relative POSIX path, or null when the value is not a

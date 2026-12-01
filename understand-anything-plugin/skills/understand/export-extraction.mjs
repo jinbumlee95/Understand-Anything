@@ -4,9 +4,8 @@
  * projects), so both paths produce identical results and warnings.
  */
 import { readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { core } from './shared.mjs';
 
 /**
  * Chunk size for parallel file I/O. Bounded so a 15k-file repo doesn't try
@@ -14,17 +13,6 @@ import { createRequire } from 'node:module';
  * libuv's worker-thread pool saturated.
  */
 const IO_PARALLELISM = 64;
-
-const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-
-async function loadCore() {
-  const require = createRequire(resolve(PLUGIN_ROOT, 'package.json'));
-  try {
-    return await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-  } catch {
-    return import(pathToFileURL(resolve(PLUGIN_ROOT, 'packages/core/dist/index.js')).href);
-  }
-}
 
 /**
  * Returns one `{ names, warning }` per input file, in order. `warning` is the
@@ -34,7 +22,7 @@ async function loadCore() {
 export async function extractExportResults(projectRoot, files) {
   let registry;
   try {
-    const { TreeSitterPlugin, PluginRegistry, builtinLanguageConfigs, registerAllParsers } = await loadCore();
+    const { TreeSitterPlugin, PluginRegistry, builtinLanguageConfigs, registerAllParsers } = core;
     const tsPlugin = new TreeSitterPlugin(builtinLanguageConfigs.filter((c) => c.treeSitter));
     await tsPlugin.init();
     registry = new PluginRegistry();

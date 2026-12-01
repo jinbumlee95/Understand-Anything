@@ -21,24 +21,21 @@
  * a file skipped for having no registered parser is expected and benign.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, resolve, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import {
   analyzeFileWithOutcomes,
   buildResult as buildExtractResult,
 } from './extract-structure-result.mjs';
+import { core } from './shared.mjs';
 
 export {
   analyzeFileWithOutcomes,
   buildResult,
 } from './extract-structure-result.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 // skills/understand/ -> plugin root is two dirs up
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
 
 // ---------------------------------------------------------------------------
 // Resolve @understand-anything/core
@@ -47,13 +44,6 @@ const require = createRequire(resolve(pluginRoot, 'package.json'));
 // absolute path like "C:\..." throws ERR_UNSUPPORTED_ESM_URL_SCHEME because the
 // loader parses "C:" as a URL scheme. Wrap both resolutions in pathToFileURL().
 // ---------------------------------------------------------------------------
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  // Fallback: direct path for installed plugin cache layouts
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
 
 const { TreeSitterPlugin, PluginRegistry, builtinLanguageConfigs, registerAllParsers } = core;
 

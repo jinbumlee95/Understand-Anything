@@ -1,29 +1,17 @@
 /** Shared merge/finalize gate. Reports evidence; never restores old graph data. */
-import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { existsSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { atomicWriteJson, normalizeRelativePath, readJson } from './shared.mjs';
+import { atomicWriteJson, core, normalizeRelativePath, readJson } from './shared.mjs';
 export { readJson, atomicWriteJson };
 
 /** Kept for callers of the old name. */
 export const normalizePath = normalizeRelativePath;
 
-const skillDir = dirname(fileURLToPath(import.meta.url));
-const pluginRoot = resolve(skillDir, '../..');
-const require = createRequire(join(pluginRoot, 'package.json'));
-let corePromise;
 async function getCore() {
-  corePromise ??= (async () => {
-    try {
-      return await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-    } catch {
-      return import(pathToFileURL(join(pluginRoot, 'packages/core/dist/index.js')).href);
-    }
-  })();
-  return corePromise;
+  return core;
 }
 
 export async function getIntermediateDir(projectRoot) {

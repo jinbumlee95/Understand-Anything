@@ -28,27 +28,16 @@
  * Exit code: 0 on success (including 0 files analyzed); non-zero on error.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { core } from './shared.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 // skills/understand/ -> plugin root is two dirs up
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
 
 // ---------------------------------------------------------------------------
 // Resolve @understand-anything/core (matches extract-structure.mjs).
 // pathToFileURL() is required for Windows: dynamic import() of a raw
 // "C:\..." path throws ERR_UNSUPPORTED_ESM_URL_SCHEME.
 // ---------------------------------------------------------------------------
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
 
 const {
   TreeSitterPlugin,
