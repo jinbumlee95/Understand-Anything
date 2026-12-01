@@ -67,7 +67,7 @@ export default function OnboardingOverlay({ onDismiss }: Props) {
         <p style={bodyStyle}>{step.body}</p>
         {step.hint && (
           <blockquote style={hintStyle}>
-            <span style={{ color: "var(--color-accent)", marginRight: 8 }}>·</span>
+            <span style={{ color: "var(--highlight)", marginRight: 8 }}>·</span>
             {step.hint}
           </blockquote>
         )}
@@ -80,8 +80,8 @@ export default function OnboardingOverlay({ onDismiss }: Props) {
                 ...dotProgressStyle,
                 background:
                   i === stepIdx
-                    ? "var(--color-accent)"
-                    : "var(--color-border-medium)",
+                    ? "var(--highlight)"
+                    : "var(--border)",
                 width: i === stepIdx ? 28 : 6,
               }}
             />
@@ -134,7 +134,7 @@ const KEYFRAMES = `@keyframes ua-fade-in { from { opacity: 0 } to { opacity: 1 }
 const overlayStyle: React.CSSProperties = {
   position: "fixed",
   inset: 0,
-  background: "rgba(0, 0, 0, 0.78)",
+  background: "rgba(9, 9, 11, 0.6)",
   backdropFilter: "blur(6px)",
   zIndex: 9999,
   display: "flex",
@@ -146,20 +146,20 @@ const overlayStyle: React.CSSProperties = {
 };
 
 const cardStyle: React.CSSProperties = {
-  background: "var(--color-elevated)",
-  color: "var(--color-text-primary)",
+  background: "var(--muted)",
+  color: "var(--foreground)",
   maxWidth: 580,
   width: "100%",
   padding: "48px 48px 36px",
-  border: "1px solid var(--color-border-subtle)",
-  borderTop: "2px solid var(--color-accent)",
+  border: "1px solid var(--border)",
+  borderTop: "2px solid var(--highlight)",
   position: "relative",
 };
 
 const tagStyle: React.CSSProperties = {
   fontSize: "0.72rem",
   letterSpacing: "0.3em",
-  color: "var(--color-text-muted)",
+  color: "var(--muted-foreground)",
   textTransform: "uppercase",
   marginBottom: 24,
   display: "flex",
@@ -169,8 +169,8 @@ const tagStyle: React.CSSProperties = {
 };
 
 const numStyle: React.CSSProperties = {
-  fontFamily: "var(--font-heading)",
-  color: "var(--color-accent)",
+  fontFamily: "var(--font-sans)",
+  color: "var(--highlight)",
   fontSize: "0.9rem",
   letterSpacing: "0.1em",
   marginRight: 4,
@@ -179,35 +179,35 @@ const numStyle: React.CSSProperties = {
 const dotStyle: React.CSSProperties = {
   width: 4,
   height: 4,
-  background: "var(--color-accent)",
+  background: "var(--highlight)",
   borderRadius: "50%",
   margin: "0 12px",
 };
 
 const titleStyle: React.CSSProperties = {
-  fontFamily: "var(--font-heading)",
+  fontFamily: "var(--font-sans)",
   fontSize: "1.7rem",
   fontWeight: 400,
   letterSpacing: "0.02em",
   lineHeight: 1.3,
   marginBottom: 16,
-  color: "var(--color-text-primary)",
+  color: "var(--foreground)",
 };
 
 const bodyStyle: React.CSSProperties = {
   fontSize: "0.98rem",
   lineHeight: 1.7,
-  color: "var(--color-text-secondary)",
+  color: "var(--muted-foreground)",
   marginBottom: 0,
 };
 
 const hintStyle: React.CSSProperties = {
   margin: "20px 0 0",
   padding: "12px 18px",
-  borderLeft: "2px solid var(--color-border-medium)",
-  background: "var(--color-accent-overlay-bg)",
+  borderLeft: "2px solid var(--border)",
+  background: "var(--highlight-soft)",
   fontSize: "0.86rem",
-  color: "var(--color-accent)",
+  color: "var(--highlight)",
   fontStyle: "italic",
 };
 
@@ -244,13 +244,13 @@ const btnStyle: React.CSSProperties = {
 
 const btnGhostStyle: React.CSSProperties = {
   background: "transparent",
-  borderColor: "var(--color-border-medium)",
-  color: "var(--color-text-muted)",
+  borderColor: "var(--border)",
+  color: "var(--muted-foreground)",
 };
 
 const btnPrimaryStyle: React.CSSProperties = {
-  background: "var(--color-accent)",
-  borderColor: "var(--color-accent)",
-  color: "var(--color-root)",
+  background: "var(--highlight)",
+  borderColor: "var(--highlight)",
+  color: "var(--background)",
   fontWeight: 500,
 };

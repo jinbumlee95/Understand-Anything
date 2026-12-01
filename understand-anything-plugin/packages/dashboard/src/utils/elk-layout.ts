@@ -1,6 +1,10 @@
-import ELK from "elkjs/lib/elk.bundled.js";
 import type { GraphIssue } from "@understand-anything/core/schema";
-import { NODE_WIDTH, NODE_HEIGHT } from "./layout";
+import {
+  NODE_WIDTH,
+  NODE_HEIGHT,
+  ELK_LARGE_GRAPH_THRESHOLD,
+  ELK_LARGE_GRAPH_OVERRIDES,
+} from "./layout";
 
 export interface ElkChild {
   id: string;
@@ -211,7 +215,66 @@ export function repairElkInput(
   };
 }
 
-const elk = new ELK();
+interface ElkLike {
+  layout(graph: unknown): Promise<unknown>;
+}
+
+/**
+ * ELK runs inside a Web Worker in the browser so a multi-hundred-ms layered
+ * layout never blocks input, pan/zoom, or paint. Node (vitest) has no
+ * `Worker`, so it falls back to the in-thread bundled build. Both are
+ * dynamically imported so neither lands in the main chunk.
+ */
+let elkPromise: Promise<ElkLike> | null = null;
+function getElk(): Promise<ElkLike> {
+  if (!elkPromise) {
+    const canUseWorker =
+      typeof window !== "undefined" && typeof Worker !== "undefined";
+    elkPromise = canUseWorker
+      ? Promise.all([
+          import("elkjs/lib/elk-api.js"),
+          import("elkjs/lib/elk-worker.min.js?url"),
+        ]).then(([api, worker]) => {
+          const ElkApi = api.default as unknown as new (opts: {
+            workerUrl: string;
+          }) => ElkLike;
+          return new ElkApi({ workerUrl: worker.default });
+        })
+      : import("elkjs/lib/elk.bundled.js").then(
+          (m) => new (m.default as unknown as new () => ElkLike)(),
+        );
+  }
+  return elkPromise;
+}
+
+/**
+ * Small LRU of finished layouts keyed by the repaired input. Navigating back
+ * to a layer (or toggling a filter off and on again) reuses the previous
+ * result instead of paying for ELK again.
+ */
+const LAYOUT_CACHE_MAX = 32;
+const layoutCache = new Map<string, ElkInput>();
+function cacheGet(key: string): ElkInput | undefined {
+  const hit = layoutCache.get(key);
+  if (hit) {
+    layoutCache.delete(key);
+    layoutCache.set(key, hit);
+  }
+  return hit;
+}
+function cacheSet(key: string, value: ElkInput): void {
+  layoutCache.set(key, value);
+  if (layoutCache.size > LAYOUT_CACHE_MAX) {
+    const oldest = layoutCache.keys().next().value;
+    if (oldest !== undefined) layoutCache.delete(oldest);
+  }
+}
+
+function countElkNodes(children: ElkChild[] | undefined): number {
+  let n = 0;
+  for (const c of children ?? []) n += 1 + countElkNodes(c.children);
+  return n;
+}
 
 export interface ElkLayoutOptions {
   strict?: boolean;
@@ -226,9 +289,21 @@ export async function applyElkLayout(
   input: ElkInput,
   opts: ElkLayoutOptions = {},
 ): Promise<ElkLayoutResult> {
-  const { input: repaired, issues } = repairElkInput(input, opts);
+  const { input: repairedInput, issues } = repairElkInput(input, opts);
+  const repaired =
+    countElkNodes(repairedInput.children) > ELK_LARGE_GRAPH_THRESHOLD
+      ? {
+          ...repairedInput,
+          layoutOptions: { ...repairedInput.layoutOptions, ...ELK_LARGE_GRAPH_OVERRIDES },
+        }
+      : repairedInput;
+  const key = JSON.stringify(repaired);
+  const cached = cacheGet(key);
+  if (cached) return { positioned: cached, issues };
   try {
-    const positioned = (await elk.layout(repaired as never)) as ElkInput;
+    const elk = await getElk();
+    const positioned = (await elk.layout(repaired)) as ElkInput;
+    cacheSet(key, positioned);
     return { positioned, issues };
   } catch (err) {
     const fatal: GraphIssue = {

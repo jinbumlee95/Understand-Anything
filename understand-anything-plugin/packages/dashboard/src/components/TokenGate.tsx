@@ -36,13 +36,13 @@ export default function TokenGate({ onTokenValid }: TokenGateProps) {
   };
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center bg-root noise-overlay">
-      <div className="w-full max-w-md px-8 py-10 bg-surface border border-border-subtle rounded-lg shadow-2xl">
+    <div className="h-screen w-screen flex items-center justify-center bg-background noise-overlay">
+      <div className="w-full max-w-md px-8 py-10 bg-card border border-border rounded-lg shadow-2xl">
         {/* Heading */}
-        <h1 className="font-heading text-2xl text-text-primary tracking-wide text-center mb-2">
+        <h1 className="font-heading text-2xl text-foreground tracking-wide text-center mb-2">
           Access Token Required
         </h1>
-        <p className="text-text-muted text-sm text-center mb-8">
+        <p className="text-muted-foreground text-sm text-center mb-8">
           Paste the access token from your terminal. Look for the{" "}
           <span role="img" aria-label="key">&#x1F511;</span> line.
         </p>
@@ -58,17 +58,17 @@ export default function TokenGate({ onTokenValid }: TokenGateProps) {
             }}
             placeholder="Paste token here..."
             autoFocus
-            className="w-full px-4 py-3 bg-elevated border border-border-subtle rounded text-text-primary placeholder:text-text-muted/50 font-mono text-sm focus:outline-none focus:border-accent transition-colors"
+            className="w-full px-4 py-3 bg-muted border border-border rounded text-foreground placeholder:text-muted-foreground/50 font-mono text-sm focus:outline-none focus:border-highlight transition-colors"
           />
 
           {error && (
-            <p className="text-red-400 text-sm">{error}</p>
+            <p className="text-destructive text-sm">{error}</p>
           )}
 
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="w-full py-3 bg-accent text-root font-semibold rounded transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full py-3 bg-highlight text-background font-semibold rounded transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {loading ? "Validating..." : "Continue"}
           </button>

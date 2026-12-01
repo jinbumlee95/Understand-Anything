@@ -3,197 +3,140 @@ import { Handle, Position } from "@xyflow/react";
 import type { NodeProps, Node } from "@xyflow/react";
 import type { NodeType } from "@understand-anything/core/types";
 import { useI18n } from "../contexts/I18nContext";
+import {
+  useDashboardStore,
+  selectRelatedSet,
+  selectSearchScores,
+  selectTourSet,
+} from "../store";
+import { cn } from "@/lib/utils";
 
-// Color maps keyed by NodeType — must be kept in sync with core NodeType union.
-const typeColors: Record<NodeType, string> = {
-  file: "var(--color-node-file)",
-  function: "var(--color-node-function)",
-  class: "var(--color-node-class)",
-  module: "var(--color-node-module)",
-  concept: "var(--color-node-concept)",
-  config: "var(--color-node-config)",
-  document: "var(--color-node-document)",
-  service: "var(--color-node-service)",
-  table: "var(--color-node-table)",
-  endpoint: "var(--color-node-endpoint)",
-  pipeline: "var(--color-node-pipeline)",
-  schema: "var(--color-node-schema)",
-  resource: "var(--color-node-resource)",
-  domain: "var(--color-node-concept)",
-  flow: "var(--color-node-pipeline)",
-  step: "var(--color-node-function)",
-  article: "var(--color-node-article)",
-  entity: "var(--color-node-entity)",
-  topic: "var(--color-node-topic)",
-  claim: "var(--color-node-claim)",
-  source: "var(--color-node-source)",
-  page: "var(--color-node-concept)",
-  screen: "var(--color-node-service)",
-  component: "var(--color-node-class)",
-  componentSet: "var(--color-node-module)",
-  instance: "var(--color-node-function)",
-  token: "var(--color-node-config)",
+// CSS variable per NodeType — must be kept in sync with core NodeType union.
+export const NODE_TYPE_COLOR: Record<NodeType, string> = {
+  file: "var(--node-file)",
+  function: "var(--node-function)",
+  class: "var(--node-class)",
+  module: "var(--node-module)",
+  concept: "var(--node-concept)",
+  config: "var(--node-config)",
+  document: "var(--node-document)",
+  service: "var(--node-service)",
+  table: "var(--node-table)",
+  endpoint: "var(--node-endpoint)",
+  pipeline: "var(--node-pipeline)",
+  schema: "var(--node-schema)",
+  resource: "var(--node-resource)",
+  domain: "var(--node-concept)",
+  flow: "var(--node-pipeline)",
+  step: "var(--node-function)",
+  article: "var(--node-article)",
+  entity: "var(--node-entity)",
+  topic: "var(--node-topic)",
+  claim: "var(--node-claim)",
+  source: "var(--node-source)",
+  page: "var(--node-concept)",
+  screen: "var(--node-service)",
+  component: "var(--node-class)",
+  componentSet: "var(--node-module)",
+  instance: "var(--node-function)",
+  token: "var(--node-config)",
 };
 
-const typeTextColors: Record<NodeType, string> = {
-  file: "text-node-file",
-  function: "text-node-function",
-  class: "text-node-class",
-  module: "text-node-module",
-  concept: "text-node-concept",
-  config: "text-node-config",
-  document: "text-node-document",
-  service: "text-node-service",
-  table: "text-node-table",
-  endpoint: "text-node-endpoint",
-  pipeline: "text-node-pipeline",
-  schema: "text-node-schema",
-  resource: "text-node-resource",
-  domain: "text-node-concept",
-  flow: "text-node-pipeline",
-  step: "text-node-function",
-  article: "text-node-article",
-  entity: "text-node-entity",
-  topic: "text-node-topic",
-  claim: "text-node-claim",
-  source: "text-node-source",
-  page: "text-node-concept",
-  screen: "text-node-service",
-  component: "text-node-class",
-  componentSet: "text-node-module",
-  instance: "text-node-function",
-  token: "text-node-config",
+export function nodeTypeColor(type: string): string {
+  return NODE_TYPE_COLOR[type as NodeType] ?? NODE_TYPE_COLOR.file;
+}
+
+const complexityDot: Record<string, string> = {
+  simple: "bg-emerald-500",
+  moderate: "bg-amber-500",
+  complex: "bg-rose-500",
 };
 
-const complexityColors: Record<string, string> = {
-  simple: "text-node-function",
-  moderate: "text-accent-dim",
-  complex: "text-[#c97070]",
-};
-
+/**
+ * Static, layout-time data only. Interactive state (selection, neighbour,
+ * search hit, tour, diff) is read per node from the store below so a click
+ * or keystroke re-renders only the handful of nodes whose state changed,
+ * instead of rebuilding and re-rendering every node on the canvas.
+ */
 export interface CustomNodeData extends Record<string, unknown> {
   label: string;
   nodeType: string;
   summary: string;
   complexity: string;
-  isHighlighted: boolean;
-  searchScore?: number;
-  isSelected: boolean;
-  isTourHighlighted: boolean;
-  isDiffChanged: boolean;
-  isDiffAffected: boolean;
-  isDiffFaded: boolean;
-  isNeighbor: boolean;
-  isSelectionFaded: boolean;
-  onNodeClick?: (nodeId: string) => void;
-  incomingCount?: number;
-  outgoingCount?: number;
   tags?: string[];
 }
 
 export type CustomFlowNode = Node<CustomNodeData, "custom">;
 
-function CustomNodeComponent({
-  id,
-  data,
-}: NodeProps<CustomFlowNode>) {
-  const knownType = data.nodeType as NodeType;
-  const barColor = typeColors[knownType] ?? typeColors.file;
-  const textColor = typeTextColors[knownType] ?? typeTextColors.file;
-  const complexityColor = complexityColors[data.complexity] ?? complexityColors.simple;
+function CustomNodeComponent({ id, data }: NodeProps<CustomFlowNode>) {
   const { t } = useI18n();
-
-  if (import.meta.env.DEV && !(knownType in typeColors)) {
-    console.warn(`[CustomNode] Unknown node type "${data.nodeType}" — using "file" colors`);
-  }
-
-  let extraClass = "";
-  if (data.isSelected) {
-    extraClass = "ring-2 ring-accent node-glow";
-  } else if (data.isTourHighlighted) {
-    extraClass = "ring-2 ring-accent-dim animate-accent-pulse";
-  } else if (data.isHighlighted) {
-    const score = data.searchScore ?? 1;
-    if (score <= 0.1) {
-      extraClass = "ring-2 ring-accent-bright";
-    } else if (score <= 0.3) {
-      extraClass = "ring-2 ring-accent";
-    } else {
-      extraClass = "ring-1 ring-accent-dim/60";
+  // One subscription per node (not five): the selector packs every
+  // interactive flag into a short string, so zustand compares one primitive
+  // per node per store update and re-renders only nodes whose flags changed.
+  const flags = useDashboardStore((s) => {
+    let f = "";
+    if (s.selectedNodeId === id) f += "s";
+    if (selectRelatedSet(s).has(id)) f += "r";
+    if (selectSearchScores(s).has(id)) f += "h";
+    if (selectTourSet(s).has(id)) f += "t";
+    if (s.diffMode) {
+      if (s.changedNodeIds.has(id)) f += "c";
+      else if (s.affectedNodeIds.has(id)) f += "a";
     }
-  }
+    return f;
+  });
+  const isSelected = flags.includes("s");
+  const isRelated = flags.includes("r");
+  const isSearchHit = flags.includes("h");
+  const isTour = flags.includes("t");
+  const diff = flags.includes("c") ? "changed" : flags.includes("a") ? "affected" : undefined;
 
-  // Diff overlay styling (composes with above)
-  if (data.isDiffChanged) {
-    extraClass += " ring-2 ring-[var(--color-diff-changed)] diff-changed-glow";
-  } else if (data.isDiffAffected) {
-    extraClass += " ring-1 ring-[var(--color-diff-affected)] diff-affected-glow";
-  } else if (data.isDiffFaded) {
-    extraClass += " diff-faded";
-  }
-
-  // Selection-based dimming (when another node is selected, fade unrelated nodes)
-  if (data.isSelectionFaded) {
-    extraClass += " opacity-20 pointer-events-auto";
-  } else if (data.isNeighbor) {
-    extraClass += " ring-1 ring-gold-dim/50";
-  }
-
-  const name = data.label ?? "unnamed";
-  const truncatedName =
-    name.length > 24 ? name.slice(0, 22) + "..." : name;
+  const color = nodeTypeColor(data.nodeType);
 
   return (
     <div
-      className={`relative rounded-lg bg-elevated border border-border-subtle ${extraClass} min-w-[180px] max-w-[220px] overflow-hidden transition-[box-shadow,outline,opacity,filter] duration-200 cursor-pointer shadow-[0_2px_8px_rgba(0,0,0,0.3)]`}
-      onClick={() => data.onNodeClick?.(id)}
+      data-related={isRelated || undefined}
+      data-diff={diff}
+      style={{ "--node-color": color } as React.CSSProperties}
+      className={cn(
+        "ua-node relative w-[240px] cursor-pointer rounded-lg border bg-card text-card-foreground shadow-xs",
+        "hover:border-ring",
+        isSelected && "ring-2 ring-highlight border-transparent",
+        !isSelected && isRelated && "border-highlight/60",
+        !isSelected && isSearchHit && "ring-2 ring-highlight/70",
+        isTour && "ua-tour-pulse",
+        diff === "changed" && "ring-2 ring-diff-changed",
+        diff === "affected" && "ring-1 ring-diff-affected",
+      )}
     >
-      {/* Left color bar */}
-      <div
-        className="absolute left-0 top-0 bottom-0 w-1 rounded-l-lg"
-        style={{ backgroundColor: barColor }}
-      />
-
-      <Handle
-        type="target"
-        position={Position.Top}
-        className="!bg-text-muted !w-2 !h-2"
-      />
-
-      <div className="pl-4 pr-3 py-2">
-        <div className="flex items-center justify-between mb-1">
-          <span className={`text-[10px] font-semibold uppercase tracking-wider ${textColor}`}>
-            {data.nodeType}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <span className={`text-[9px] font-mono ${complexityColor}`}>
-              {data.complexity}
-            </span>
+      <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-muted-foreground/50" />
+      <div className="ua-node-body flex flex-col gap-1 px-3 py-2.5">
+        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span className="size-2 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} />
+          <span className="font-medium">{data.nodeType}</span>
+          <span className="ml-auto flex items-center gap-1.5">
             {data.tags?.includes("tested") && (
               <span
-                className="inline-block w-1.5 h-1.5 rounded-full bg-node-function shadow-[0_0_4px_rgba(90,158,111,0.6)]"
-                role="img"
-                aria-label={t.customNode.tested}
+                className="rounded bg-emerald-500/10 px-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400"
                 title={t.customNode.hasTests}
-              />
+              >
+                {t.customNode.tested}
+              </span>
             )}
-          </div>
+            <span
+              className={cn("size-1.5 rounded-full", complexityDot[data.complexity] ?? complexityDot.simple)}
+              title={data.complexity}
+            />
+          </span>
         </div>
-
-        <div className="text-sm font-heading text-text-primary truncate" title={data.label}>
-          {truncatedName}
+        <div className="truncate text-sm font-medium leading-tight" title={data.label}>
+          {data.label ?? "unnamed"}
         </div>
-
-        <div className="text-[11px] text-text-secondary mt-1 line-clamp-2 leading-tight">
-          {data.summary}
-        </div>
+        {data.summary && (
+          <div className="line-clamp-2 text-xs leading-snug text-muted-foreground">{data.summary}</div>
+        )}
       </div>
-
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        className="!bg-text-muted !w-2 !h-2"
-      />
+      <Handle type="source" position={Position.Bottom} className="!size-1.5 !border-0 !bg-muted-foreground/50" />
     </div>
   );
 }

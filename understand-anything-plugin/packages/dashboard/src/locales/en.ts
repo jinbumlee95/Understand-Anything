@@ -84,6 +84,16 @@ export const en = {
     info: "Info",
     files: "Files",
   },
+  shell: {
+    searchShort: "Search nodes…",
+    noResults: "No matching nodes",
+    clearSearch: "Clear search",
+    light: "Light",
+    dark: "Dark",
+    system: "System",
+    categories: "Categories",
+    layers: "Layers",
+  },
   mobile: {
     graph: "Graph",
     info: "Info",

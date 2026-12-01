@@ -84,6 +84,16 @@ export const zh = {
     info: "信息",
     files: "文件",
   },
+  shell: {
+    searchShort: "搜索节点…",
+    noResults: "没有匹配的节点",
+    clearSearch: "清除搜索",
+    light: "浅色",
+    dark: "深色",
+    system: "跟随系统",
+    categories: "类别",
+    layers: "图层",
+  },
   mobile: {
     graph: "图谱",
     info: "信息",

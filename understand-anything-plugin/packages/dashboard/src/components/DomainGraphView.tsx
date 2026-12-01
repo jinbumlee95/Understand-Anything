@@ -76,9 +76,9 @@ function buildDomainOverview(graph: KnowledgeGraph): BuiltGraph {
       source: e.source,
       target: e.target,
       label: e.description ?? "",
-      style: { stroke: "var(--color-accent)", strokeDasharray: "6 3", strokeWidth: 2 },
-      labelStyle: { fill: "var(--color-text-muted)", fontSize: 10 },
-      labelBgStyle: { fill: "var(--color-surface)", fillOpacity: 0.9 },
+      style: { stroke: "var(--highlight)", strokeDasharray: "6 3", strokeWidth: 2 },
+      labelStyle: { fill: "var(--muted-foreground)", fontSize: 10 },
+      labelBgStyle: { fill: "var(--card)", fillOpacity: 0.9 },
       labelBgPadding: [6, 4] as [number, number],
       labelBgBorderRadius: 4,
       animated: true,
@@ -157,7 +157,7 @@ function buildDomainDetail(
     id: `fs-${i}-${e.source}-${e.target}`,
     source: e.source,
     target: e.target,
-    style: { stroke: "var(--color-border-medium)", strokeWidth: 1.5 },
+    style: { stroke: "var(--border)", strokeWidth: 1.5 },
     animated: false,
   }));
 
@@ -224,7 +224,7 @@ function DomainGraphViewInner() {
 
   if (!domainGraph) {
     return (
-      <div className="h-full flex items-center justify-center text-text-muted text-sm">
+      <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
         No domain graph available. Run /understand-domain to generate one.
       </div>
     );
@@ -237,7 +237,7 @@ function DomainGraphViewInner() {
           <button
             type="button"
             onClick={() => clearActiveDomain()}
-            className="px-3 py-1.5 text-xs rounded-lg bg-elevated border border-border-subtle text-text-secondary hover:text-text-primary transition-colors"
+            className="px-3 py-1.5 text-xs rounded-lg bg-muted border border-border text-muted-foreground hover:text-foreground transition-colors"
           >
             {t.domainView.backToDomains}
           </button>
@@ -257,13 +257,13 @@ function DomainGraphViewInner() {
           variant={BackgroundVariant.Dots}
           gap={20}
           size={1}
-          color="var(--color-border-subtle)"
+          color="var(--border)"
         />
         <Controls />
         <MiniMap
-          nodeColor="var(--color-accent)"
-          maskColor="var(--glass-bg)"
-          className="!bg-surface !border !border-border-subtle"
+          nodeColor="var(--highlight)"
+          maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
+          className="!bg-card !border !border-border"
         />
       </ReactFlow>
     </div>

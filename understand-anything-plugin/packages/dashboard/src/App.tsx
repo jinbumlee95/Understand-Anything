@@ -5,10 +5,9 @@ import { useDashboardStore } from "./store";
 import GraphView from "./components/GraphView";
 import DomainGraphView from "./components/DomainGraphView";
 import KnowledgeGraphView from "./components/KnowledgeGraphView";
-import SearchBar from "./components/SearchBar";
+import CommandSearch, { openCommandSearch } from "./components/CommandSearch";
+import CanvasToolbar from "./components/CanvasToolbar";
 import NodeInfo from "./components/NodeInfo";
-import LayerLegend from "./components/LayerLegend";
-import DiffToggle from "./components/DiffToggle";
 import FilterPanel from "./components/FilterPanel";
 import ExportMenu from "./components/ExportMenu";
 import PersonaSelector from "./components/PersonaSelector";
@@ -22,7 +21,15 @@ import { useIsMobile } from "./hooks/useIsMobile";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import type { KeyboardShortcut } from "./hooks/useKeyboardShortcuts";
 import { ThemeProvider } from "./themes/index.ts";
-import { ThemePicker } from "./components/ThemePicker.tsx";
+import { ThemeToggle } from "./components/ThemeToggle";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { AlertCircle, CircleHelp, Route, Sparkles } from "lucide-react";
 import type { ThemeConfig } from "./themes/index.ts";
 import { I18nProvider, useI18n } from "./contexts/I18nContext.tsx";
 import {
@@ -260,12 +267,14 @@ function Dashboard({ accessToken }: { accessToken: string }) {
   return (
     <I18nProvider language={outputLanguage ?? "en"}>
       <ThemeProvider metaTheme={metaTheme}>
-        <DashboardContent
-          accessToken={accessToken}
-          loadError={loadError}
-          graphIssues={graphIssues}
-          graphFreshness={graphFreshness}
-        />
+        <TooltipProvider delayDuration={300}>
+          <DashboardContent
+            accessToken={accessToken}
+            loadError={loadError}
+            graphIssues={graphIssues}
+            graphFreshness={graphFreshness}
+          />
+        </TooltipProvider>
       </ThemeProvider>
     </I18nProvider>
   );
@@ -292,12 +301,6 @@ function DashboardContent({
   const collapseCodeViewer = useDashboardStore((s) => s.collapseCodeViewer);
   const pathFinderOpen = useDashboardStore((s) => s.pathFinderOpen);
   const togglePathFinder = useDashboardStore((s) => s.togglePathFinder);
-  const nodeTypeFilters = useDashboardStore((s) => s.nodeTypeFilters);
-  const toggleNodeTypeFilter = useDashboardStore((s) => s.toggleNodeTypeFilter);
-  const detailLevel = useDashboardStore((s) => s.detailLevel);
-  const setDetailLevel = useDashboardStore((s) => s.setDetailLevel);
-  const showFunctionsInClassView = useDashboardStore((s) => s.showFunctionsInClassView);
-  const toggleShowFunctionsInClassView = useDashboardStore((s) => s.toggleShowFunctionsInClassView);
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("info");
   const [showOnboarding, setShowOnboarding] = useState(shouldShowOnboarding);
@@ -366,12 +369,7 @@ function DashboardContent({
       {
         key: "/",
         description: t.keyboardShortcuts.focusSearch,
-        action: () => {
-          const searchInput = document.querySelector<HTMLInputElement>(
-            '[data-testid="search-input"]'
-          );
-          searchInput?.focus();
-        },
+        action: () => openCommandSearch(),
         category: "Navigation",
       },
       // Tour controls
@@ -457,30 +455,6 @@ function DashboardContent({
     </>
   );
 
-  const sidebarContent = (
-    <div className="h-full flex flex-col min-h-0">
-      <div className="flex items-center gap-1 p-2 border-b border-border-subtle bg-surface shrink-0">
-        {(["info", "files"] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setSidebarTab(tab)}
-            className={`flex-1 px-3 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-colors ${
-              sidebarTab === tab
-                ? "bg-accent/15 text-accent"
-                : "text-text-muted hover:text-text-primary hover:bg-elevated"
-            }`}
-          >
-            {tab === "info" ? t.sidebar.info : t.sidebar.files}
-          </button>
-        ))}
-      </div>
-      <div className="flex-1 min-h-0 overflow-auto">
-        {sidebarTab === "files" ? <FileExplorer /> : infoSidebarContent}
-      </div>
-    </div>
-  );
-
   if (isMobile) {
     return (
       <MobileLayout
@@ -495,206 +469,93 @@ function DashboardContent({
     );
   }
 
-  return (
-    <div className="h-screen w-screen flex flex-col bg-root text-text-primary noise-overlay">
-      {/* Header */}
-      <header className="flex items-center px-3 sm:px-5 py-3 bg-surface border-b border-border-subtle shrink-0 gap-2 sm:gap-4">
-        {/* Left — fixed */}
-        <div className="flex items-center gap-3 sm:gap-5 shrink-0 min-w-0">
-          <h1 className="font-heading text-base sm:text-lg text-text-primary tracking-wide truncate max-w-[160px] sm:max-w-[220px] lg:max-w-none">
-            {graph?.project.name ?? t.common.appName}
-          </h1>
-          <div className="w-px h-5 bg-border-subtle hidden sm:block" />
-          <PersonaSelector />
-          {graph && !isKnowledgeGraph && domainGraph && (
-            <>
-              <div className="w-px h-5 bg-border-subtle" />
-              <div className="flex items-center bg-elevated rounded-lg p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("domain")}
-                  title={t.drawer.domain}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                    viewMode === "domain"
-                      ? "bg-accent/20 text-accent"
-                      : "text-text-muted hover:text-text-secondary"
-                  }`}
-                >
-                  {t.drawer.domain}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("structural")}
-                  title={t.drawer.structural}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                    viewMode === "structural"
-                      ? "bg-accent/20 text-accent"
-                      : "text-text-muted hover:text-text-secondary"
-                  }`}
-                >
-                  {t.drawer.structural}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+  const showViewSwitch = !!graph && !isKnowledgeGraph && !!domainGraph;
 
-        {/* Middle — scrollable legends */}
-        <div className="flex-1 min-w-0 overflow-x-auto scrollbar-hide">
-          <div className="flex items-center gap-4 w-max">
-            <DiffToggle />
-            {/* Detail level: file view (architecture) / class view (code structure) */}
-            {!isKnowledgeGraph && viewMode !== "domain" && (
-              <>
-                <div className="w-px h-5 bg-border-subtle" />
-                <div className="flex items-center bg-elevated rounded-lg p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setDetailLevel("file")}
-                    title={t.detailLevel.filesTitle}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                      detailLevel === "file"
-                        ? "bg-accent/20 text-accent"
-                        : "text-text-muted hover:text-text-secondary"
-                    }`}
-                  >
-                    {t.detailLevel.files}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDetailLevel("class")}
-                    title={t.detailLevel.classesTitle}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                      detailLevel === "class"
-                        ? "bg-accent/20 text-accent"
-                        : "text-text-muted hover:text-text-secondary"
-                    }`}
-                  >
-                    {t.detailLevel.classes}
-                  </button>
-                </div>
-                {detailLevel === "class" && (
-                  <button
-                    type="button"
-                    onClick={toggleShowFunctionsInClassView}
-                    title={t.detailLevel.fnTitle}
-                    className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded border transition-colors ${
-                      showFunctionsInClassView
-                        ? "border-amber-500/50 bg-amber-500/10 text-amber-400"
-                        : "border-border-medium bg-elevated text-text-muted hover:text-text-secondary"
-                    }`}
-                  >
-                    {t.detailLevel.fn}
-                  </button>
-                )}
-              </>
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+      {/* ── Top bar ─────────────────────────────────────────────────── */}
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Sparkles className="size-4" />
+          </div>
+          <div className="min-w-0 leading-tight">
+            <div className="truncate text-sm font-semibold">{graph?.project.name ?? t.common.appName}</div>
+            {graph && (
+              <div className="truncate text-xs text-muted-foreground">
+                {graph.nodes.length.toLocaleString()} nodes · {graph.edges.length.toLocaleString()} edges
+              </div>
             )}
-            <div className="flex items-center gap-1">
-              {(isKnowledgeGraph ? [
-                { key: "knowledge" as const, label: t.nodeTypeLabels.all, color: "var(--color-node-article)" },
-              ] : [
-                { key: "code" as const, label: t.nodeTypeLabels.code, color: "var(--color-node-file)" },
-                { key: "config" as const, label: t.nodeTypeLabels.config, color: "var(--color-node-config)" },
-                { key: "docs" as const, label: t.nodeTypeLabels.docs, color: "var(--color-node-document)" },
-                { key: "infra" as const, label: t.nodeTypeLabels.infra, color: "var(--color-node-service)" },
-                { key: "data" as const, label: t.nodeTypeLabels.data, color: "var(--color-node-table)" },
-                { key: "domain" as const, label: t.nodeTypeLabels.domain, color: "var(--color-node-concept)" },
-                { key: "knowledge" as const, label: t.nodeTypeLabels.knowledge, color: "var(--color-node-article)" },
-              ]).map((cat) => (
-                <button
-                  key={cat.key}
-                  onClick={() => toggleNodeTypeFilter(cat.key)}
-                  className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                    nodeTypeFilters[cat.key] !== false
-                      ? "border-border-medium bg-elevated text-text-secondary hover:text-text-primary"
-                      : "border-transparent bg-transparent text-text-muted/40 line-through hover:text-text-muted"
-                  }`}
-                  title={`${nodeTypeFilters[cat.key] !== false ? "Hide" : "Show"} ${cat.label} nodes`}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: cat.color,
-                      opacity: nodeTypeFilters[cat.key] !== false ? 1 : 0.3,
-                    }}
-                  />
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-            <LayerLegend />
           </div>
         </div>
 
-        {/* Right — fixed actions */}
-        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-          <FilterPanel />
-          <ExportMenu />
-          <button
-            onClick={togglePathFinder}
-            className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-sm bg-elevated text-text-secondary hover:text-text-primary transition-colors"
-            title={t.pathFinder.title}
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+        <Separator orientation="vertical" className="!h-6" />
+        <CommandSearch />
+
+        <div className="ml-auto flex items-center gap-2">
+          {showViewSwitch && (
+            <ToggleGroup
+              type="single"
+              variant="segmented"
+              spacing={1}
+              size="sm"
+              value={viewMode}
+              onValueChange={(v) => v && setViewMode(v as "domain" | "structural")}
+              className="hidden h-8 md:flex"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-              />
-            </svg>
-            <span className="hidden md:inline">{t.common.path}</span>
-          </button>
-          <ThemePicker />
-          <button
-            onClick={() => setShowKeyboardHelp(true)}
-            className="text-text-muted hover:text-accent transition-colors"
-            title={t.keyboardShortcuts.showHelp}
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-          </button>
+              <ToggleGroupItem value="structural" className="px-2.5 text-xs">
+                {t.drawer.structural}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="domain" className="px-2.5 text-xs">
+                {t.drawer.domain}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          <div className="hidden lg:block">
+            <PersonaSelector />
+          </div>
+          <Separator orientation="vertical" className="!h-6" />
+          <div className="flex items-center gap-0.5">
+            <FilterPanel />
+            <ExportMenu />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-8" onClick={togglePathFinder}>
+                  <Route />
+                  <span className="sr-only">{t.pathFinder.title}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {t.pathFinder.title} <Kbd>P</Kbd>
+              </TooltipContent>
+            </Tooltip>
+            <ThemeToggle />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-8" onClick={() => setShowKeyboardHelp(true)}>
+                  <CircleHelp />
+                  <span className="sr-only">{t.keyboardShortcuts.showHelp}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t.common.pressKeyboard}</TooltipContent>
+            </Tooltip>
+          </div>
         </div>
       </header>
 
-      {/* Search */}
-      <SearchBar />
-
-      {/* Graph freshness warning banner */}
+      {/* ── Banners ─────────────────────────────────────────────────── */}
       {!loadError && <StalenessBanner freshness={graphFreshness} />}
-
-      {/* Validation warning banner */}
-      {allIssues.length > 0 && !loadError && (
-        <WarningBanner issues={allIssues} />
-      )}
-
-      {/* Error banner */}
+      {allIssues.length > 0 && !loadError && <WarningBanner issues={allIssues} />}
       {loadError && (
-        <div className="px-5 py-3 bg-red-900/30 border-b border-red-700 text-red-200 text-sm">
+        <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+          <AlertCircle className="size-4 shrink-0" />
           {loadError}
         </div>
       )}
 
-      {/* Main content: Graph + Sidebar */}
-      <div className="flex-1 flex min-h-0 relative">
-        {/* Graph area */}
-        <div className="flex-1 min-w-0 min-h-0 relative">
+      {/* ── Canvas + inspector ─────────────────────────────────────── */}
+      <div className="relative flex min-h-0 flex-1">
+        <main className="relative min-h-0 min-w-0 flex-1">
           {viewMode === "knowledge" ? (
             <KnowledgeGraphView />
           ) : viewMode === "domain" && domainGraph ? (
@@ -702,65 +563,65 @@ function DashboardContent({
           ) : (
             <GraphView />
           )}
-          <div className="absolute top-3 right-3 text-sm text-text-muted/60 pointer-events-none select-none">
-            {t.common.pressKeyboard}
-          </div>
-        </div>
+          <CanvasToolbar />
 
-        {/* Right sidebar — telescopes at narrower widths */}
-        <aside className="w-[260px] md:w-[300px] lg:w-[360px] shrink-0 bg-surface border-l border-border-subtle overflow-auto">
-          {sidebarContent}
+          {/* Code viewer slide-up panel (collapsed state) */}
+          {codeViewerOpen && !codeViewerExpanded && (
+            <div className="animate-slide-up absolute inset-x-0 bottom-0 z-20 h-[42vh] overflow-hidden border-t bg-card shadow-2xl">
+              <Suspense fallback={null}>
+                <CodeViewer accessToken={accessToken} onExpand={expandCodeViewer} />
+              </Suspense>
+            </div>
+          )}
+        </main>
+
+        <aside className="flex w-[300px] shrink-0 flex-col border-l bg-card lg:w-[380px]">
+          <Tabs
+            value={sidebarTab}
+            onValueChange={(v) => setSidebarTab(v as SidebarTab)}
+            className="flex min-h-0 flex-1 flex-col gap-0"
+          >
+            <div className="border-b p-2">
+              <TabsList className="w-full">
+                <TabsTrigger value="info">{t.sidebar.info}</TabsTrigger>
+                <TabsTrigger value="files">{t.sidebar.files}</TabsTrigger>
+              </TabsList>
+            </div>
+            <TabsContent value="info" className="min-h-0 flex-1 overflow-y-auto">
+              {infoSidebarContent}
+            </TabsContent>
+            <TabsContent value="files" className="min-h-0 flex-1 overflow-y-auto">
+              <FileExplorer />
+            </TabsContent>
+          </Tabs>
         </aside>
-
-        {/* Code viewer slide-up overlay (collapsed state) */}
-        {codeViewerOpen && !codeViewerExpanded && (
-          <div className="absolute bottom-0 left-0 right-0 h-[40vh] bg-surface border-t border-border-subtle animate-slide-up z-20 overflow-hidden">
-            <Suspense fallback={null}>
-              <CodeViewer accessToken={accessToken} onExpand={expandCodeViewer} />
-            </Suspense>
-          </div>
-        )}
       </div>
 
-      {/* Expanded code viewer modal */}
-      {codeViewerOpen && codeViewerExpanded && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 sm:p-6"
-          onMouseDown={collapseCodeViewer}
+      {/* Expanded code viewer */}
+      <Dialog open={codeViewerOpen && codeViewerExpanded} onOpenChange={(open) => !open && collapseCodeViewer()}>
+        <DialogContent
+          showCloseButton={false}
+          className="h-[calc(100vh-48px)] max-h-[860px] w-[calc(100vw-32px)] max-w-[1180px] gap-0 overflow-hidden p-0 sm:max-w-[1180px]"
         >
-          <div
-            className="w-[calc(100vw-32px)] max-w-[1120px] h-[calc(100vh-32px)] sm:h-[calc(100vh-48px)] max-h-[820px] rounded-lg border border-border-medium bg-surface shadow-2xl overflow-hidden"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <Suspense fallback={null}>
-              <CodeViewer
-                accessToken={accessToken}
-                presentation="modal"
-                onClose={collapseCodeViewer}
-              />
-            </Suspense>
-          </div>
-        </div>
-      )}
+          <DialogTitle className="sr-only">Code viewer</DialogTitle>
+          <Suspense fallback={null}>
+            <CodeViewer accessToken={accessToken} presentation="modal" onClose={collapseCodeViewer} />
+          </Suspense>
+        </DialogContent>
+      </Dialog>
 
-      {/* Keyboard shortcuts help modal */}
       {showKeyboardHelp && (
         <Suspense fallback={null}>
-          <KeyboardShortcutsHelp
-            shortcuts={shortcuts}
-            onClose={() => setShowKeyboardHelp(false)}
-          />
+          <KeyboardShortcutsHelp shortcuts={shortcuts} onClose={() => setShowKeyboardHelp(false)} />
         </Suspense>
       )}
 
-      {/* Path Finder Modal — only mounted when open so its chunk is lazy-loaded on demand. */}
       {pathFinderOpen && (
         <Suspense fallback={null}>
           <PathFinderModal isOpen={pathFinderOpen} onClose={togglePathFinder} />
         </Suspense>
       )}
 
-      {/* First-visit onboarding overlay — only mounted when needed so its chunk is lazy-loaded on demand. */}
       {showOnboarding && (
         <Suspense fallback={null}>
           <OnboardingOverlay onDismiss={dismissOnboarding} />

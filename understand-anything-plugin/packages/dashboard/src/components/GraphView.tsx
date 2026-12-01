@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
+  useStore,
   useNodes,
   useNodesState,
   useEdgesState,
@@ -31,6 +32,8 @@ import type {
   NodeType,
 } from "@understand-anything/core/types";
 import { useTheme } from "../themes/index.ts";
+import { Button } from "@/components/ui/button";
+import { Loader2, X } from "lucide-react";
 import {
   NODE_WIDTH,
   NODE_HEIGHT,
@@ -53,6 +56,17 @@ import {
 import { deriveContainers } from "../utils/containers";
 import type { DerivedContainer } from "../utils/containers";
 import { computeLayerStats } from "../utils/layerStats";
+
+/** Count labels on aggregated edges, themed through CSS variables. */
+const EDGE_LABEL_PROPS = {
+  labelStyle: { fill: "var(--muted-foreground)", fontSize: 11, fontWeight: 600 },
+  labelBgStyle: { fill: "var(--background)" },
+  labelBgPadding: [4, 2] as [number, number],
+  labelBgBorderRadius: 4,
+} satisfies Partial<Edge>;
+
+/** Past this many nodes the minimap costs more than it helps. */
+const MINIMAP_MAX_NODES = 600;
 
 const nodeTypes = {
   custom: CustomNode,
@@ -206,6 +220,78 @@ function TourFitView() {
   return null;
 }
 
+/**
+ * Below this zoom, node text is unreadable; `data-lod="low"` on the canvas
+ * hides node internals in CSS (visibility only, so measured sizes don't
+ * change) which makes panning a zoomed-out 1k-node layer much cheaper.
+ */
+const LOD_ZOOM = 0.4;
+
+/**
+ * Flips `data-lod` on the canvas wrapper when zoom crosses LOD_ZOOM. Writes
+ * the attribute directly so crossing the threshold costs zero React renders.
+ */
+export function ZoomLod({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+  const low = useStore((s) => s.transform[2] < LOD_ZOOM);
+  useEffect(() => {
+    if (target.current) target.current.dataset.lod = low ? "low" : "high";
+  }, [low, target]);
+  return null;
+}
+
+/**
+ * Mirrors selection / diff state onto the canvas wrapper's data attributes
+ * (consumed by CSS) without re-rendering the graph component.
+ */
+export function CanvasFlags({
+  target,
+  enabled = true,
+}: {
+  target: React.RefObject<HTMLDivElement | null>;
+  enabled?: boolean;
+}) {
+  const dim = useDashboardStore((s) => enabled && s.selectedNodeId !== null);
+  const diff = useDashboardStore((s) => enabled && s.diffMode && s.changedNodeIds.size > 0);
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    if (dim) el.dataset.dim = "true";
+    else delete el.dataset.dim;
+    if (diff) el.dataset.diff = "true";
+    else delete el.dataset.diff;
+  }, [dim, diff, target]);
+  return null;
+}
+
+/**
+ * Highlights edges touching the selected node through a tiny generated
+ * stylesheet keyed on React Flow's `data-id`, so selecting a node never
+ * rewrites the edge array (thousands of edges on a big layer).
+ */
+export function RelatedEdgeStyles({ edges, activeId }: { edges: Edge[]; activeId?: string | null }) {
+  const selectedNodeId = useDashboardStore((s) => s.selectedNodeId);
+  const id = activeId !== undefined ? activeId : selectedNodeId;
+  const css = useMemo(() => {
+    if (!id) return "";
+    const sel: string[] = [];
+    for (const e of edges) {
+      if (e.source === id || e.target === id) sel.push(`.react-flow__edge[data-id="${CSS.escape(e.id)}"]`);
+    }
+    if (sel.length === 0) return "";
+    const list = sel.join(",");
+    return `${list}{opacity:1!important}${sel
+      .map((s) => `${s} .react-flow__edge-path`)
+      .join(",")}{stroke:var(--edge-strong);stroke-width:2px;stroke-dasharray:5;animation:dashdraw .5s linear infinite}`;
+  }, [edges, id]);
+  return css ? <style>{css}</style> : null;
+}
+
+/**
+ * Set by a click on the canvas so the selection that follows doesn't
+ * trigger a zoom: the node is already on screen.
+ */
+let suppressNextSelectionFit = false;
+
 /** Centers the graph on the selected node (e.g. from search). */
 function SelectedNodeFitView() {
   const selectedNodeId = useDashboardStore((s) => s.selectedNodeId);
@@ -213,6 +299,12 @@ function SelectedNodeFitView() {
   const prevRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (selectedNodeId && selectedNodeId !== prevRef.current && suppressNextSelectionFit) {
+      suppressNextSelectionFit = false;
+      prevRef.current = selectedNodeId;
+      return;
+    }
+    suppressNextSelectionFit = false;
     if (selectedNodeId && selectedNodeId !== prevRef.current) {
       // Delay slightly so this runs after any layer-level fitView triggered
       // by navigateToNodeInLayer (which also changes activeLayerId).
@@ -239,9 +331,6 @@ function SelectedNodeFitView() {
 function useOverviewGraph() {
   const graph = useDashboardStore((s) => s.graph);
   const nodesById = useDashboardStore((s) => s.nodesById);
-  const nodeIdToLayerId = useDashboardStore((s) => s.nodeIdToLayerId);
-  const searchResults = useDashboardStore((s) => s.searchResults);
-  const drillIntoLayer = useDashboardStore((s) => s.drillIntoLayer);
 
   // Build cluster nodes / flow edges / dims synchronously; only the layout
   // call itself is async, so we memo the structural pieces and run ELK in an
@@ -255,18 +344,8 @@ function useOverviewGraph() {
       return null;
     }
 
-    // Build search match counts per layer using the precomputed
-    // nodeIdToLayerId index. Reusing the store-level index avoids an extra
-    // O(N) pass when search results change frequently.
-    const searchMatchByLayer = new Map<string, number>();
-    if (searchResults.length > 0) {
-      for (const result of searchResults) {
-        const lid = nodeIdToLayerId.get(result.nodeId);
-        if (lid) {
-          searchMatchByLayer.set(lid, (searchMatchByLayer.get(lid) ?? 0) + 1);
-        }
-      }
-    }
+    // Search match counts are NOT part of this memo: LayerClusterNode reads
+    // them from the store, so typing never triggers an overview relayout.
 
     // Create cluster nodes. Per-layer aggregation goes through
     // `computeLayerStats`, which iterates `layer.nodeIds` against the
@@ -286,8 +365,6 @@ function useOverviewGraph() {
           fileCount: layer.nodeIds.length,
           aggregateComplexity,
           layerColorIndex: i,
-          searchMatchCount: searchMatchByLayer.get(layer.id),
-          onDrillIn: drillIntoLayer,
         },
       };
     });
@@ -299,11 +376,8 @@ function useOverviewGraph() {
       source: agg.sourceLayerId,
       target: agg.targetLayerId,
       label: `${agg.count}`,
-      style: {
-        stroke: "rgba(212,165,116,0.4)",
-        strokeWidth: Math.min(1 + Math.log2(agg.count + 1), 5),
-      },
-      labelStyle: { fill: "#a39787", fontSize: 11, fontWeight: 600 },
+      style: { strokeWidth: Math.min(1 + Math.log2(agg.count + 1), 5) },
+      ...EDGE_LABEL_PROPS,
     }));
 
     const dims = new Map<string, { width: number; height: number }>();
@@ -312,7 +386,7 @@ function useOverviewGraph() {
     }
 
     return { clusterNodes, flowEdges, dims };
-  }, [graph, nodesById, nodeIdToLayerId, searchResults, drillIntoLayer]);
+  }, [graph, nodesById]);
 
   const [overview, setOverview] = useState<{ nodes: Node[]; edges: Edge[] }>({
     nodes: [],
@@ -368,6 +442,7 @@ interface LayerDetailTopology {
   containers: DerivedContainer[];
   nodeToContainer: Map<string, string>;
   intraContainer: GraphEdge[];
+  edgesByAtomPair: Map<string, GraphEdge[]>;
 }
 
 const EMPTY_TOPOLOGY: LayerDetailTopology = {
@@ -380,6 +455,7 @@ const EMPTY_TOPOLOGY: LayerDetailTopology = {
   containers: [],
   nodeToContainer: new Map(),
   intraContainer: [],
+  edgesByAtomPair: new Map(),
 };
 
 /**
@@ -396,23 +472,11 @@ function useLayerDetailTopology(): LayerDetailTopology & {
   const graph = useDashboardStore((s) => s.graph);
   const nodesById = useDashboardStore((s) => s.nodesById);
   const activeLayerId = useDashboardStore((s) => s.activeLayerId);
-  const selectNode = useDashboardStore((s) => s.selectNode);
   const persona = useDashboardStore((s) => s.persona);
-  const diffMode = useDashboardStore((s) => s.diffMode);
-  const changedNodeIds = useDashboardStore((s) => s.changedNodeIds);
-  const affectedNodeIds = useDashboardStore((s) => s.affectedNodeIds);
   const focusNodeId = useDashboardStore((s) => s.focusNodeId);
   const nodeTypeFilters = useDashboardStore((s) => s.nodeTypeFilters);
-  const drillIntoLayer = useDashboardStore((s) => s.drillIntoLayer);
   const detailLevel = useDashboardStore((s) => s.detailLevel);
   const showFunctionsInClassView = useDashboardStore((s) => s.showFunctionsInClassView);
-
-  const handleNodeSelect = useCallback(
-    (nodeId: string) => {
-      selectNode(nodeId);
-    },
-    [selectNode],
-  );
 
   // Stable across renders so ContainerNode's memo() actually short-circuits.
   // Reading toggleContainer via getState() avoids subscribing this hook to
@@ -562,62 +626,42 @@ function useLayerDetailTopology(): LayerDetailTopology & {
         strategy: c.strategy,
         colorIndex: idx % 12,
         isExpanded: false,
-        hasSearchHits: false,
-        isDiffAffected: false, // Task 14 will populate this
-        isFocusedViaChild: false,
+        childIds: c.nodeIds,
         onToggle: handleContainerToggle,
       },
     }));
 
-    // Build ungrouped file flow nodes (existing CustomFlowNode shape)
+    // Build ungrouped file flow nodes. Data is layout-static; selection,
+    // search, tour and diff state are read inside CustomNode.
     const ungroupedFlowNodes: CustomFlowNode[] = filteredGraphNodes
       .filter((n) => ungroupedSet.has(n.id))
-      .map((node) => ({
-        id: node.id,
-        type: "custom" as const,
-        position: { x: 0, y: 0 },
-        data: {
-          label: node.name ?? node.filePath?.split("/").pop() ?? node.id,
-          nodeType: node.type,
-          summary: node.summary,
-          complexity: node.complexity,
-          tags: node.tags,
-          isHighlighted: false,
-          searchScore: undefined,
-          isSelected: false,
-          isTourHighlighted: false,
-          isDiffChanged: diffMode && changedNodeIds.has(node.id),
-          isDiffAffected: diffMode && affectedNodeIds.has(node.id),
-          isDiffFaded: diffMode && !changedNodeIds.has(node.id) && !affectedNodeIds.has(node.id),
-          isNeighbor: false,
-          isSelectionFaded: false,
-          onNodeClick: handleNodeSelect,
-        },
-      }));
+      .map(buildCustomFlowNode);
 
-    // Aggregated cross-atom edges (count label, log-scaled stroke).
-    // diffMode dims unaffected aggregated edges (no per-edge diff data — we
-    // can't tell which underlying edges are impacted without expanding a
-    // container, so just fade everything in diff mode at this stage).
-    const aggEdges: Edge[] = interContainerAggregated.map((agg, i) => {
-      const baseStyle = diffMode
-        ? { stroke: "rgba(212,165,116,0.08)", strokeWidth: 1 }
-        : {
-            stroke: "rgba(212,165,116,0.4)",
-            strokeWidth: Math.min(1 + Math.log2(agg.count + 1), 5),
-          };
-      return {
-        id: `agg-${i}`,
-        source: agg.sourceContainerId,
-        target: agg.targetContainerId,
-        label: String(agg.count),
-        style: baseStyle,
-        labelStyle: {
-          fill: diffMode ? "rgba(163,151,135,0.3)" : "#a39787",
-          fontSize: 11,
-        },
-      };
-    });
+    // Aggregated cross-atom edges (count label, log-scaled stroke). Diff
+    // mode fades them via CSS on the canvas wrapper, not via edge data, so
+    // toggling diff no longer re-runs layout.
+    const aggEdges: Edge[] = interContainerAggregated.map((agg, i) => ({
+      id: `agg-${i}`,
+      source: agg.sourceContainerId,
+      target: agg.targetContainerId,
+      label: String(agg.count),
+      style: { strokeWidth: Math.min(1 + Math.log2(agg.count + 1), 5) },
+      ...EDGE_LABEL_PROPS,
+    }));
+
+    // Bucket file-level edges by (source atom, target atom) once, so
+    // inflating an expanded container is O(bucket) instead of a full scan
+    // of every filtered edge per aggregated edge.
+    const edgesByAtomPair = new Map<string, GraphEdge[]>();
+    for (const e of filteredGraphEdges) {
+      const key = `${nodeToContainer.get(e.source)}|${nodeToContainer.get(e.target)}`;
+      let bucket = edgesByAtomPair.get(key);
+      if (!bucket) {
+        bucket = [];
+        edgesByAtomPair.set(key, bucket);
+      }
+      bucket.push(e);
+    }
 
     // Portal nodes for connected external layers (unchanged)
     const portals = computePortals(graph, activeLayerId);
@@ -632,7 +676,6 @@ function useLayerDetailTopology(): LayerDetailTopology & {
         targetLayerName: portal.layerName,
         connectionCount: portal.connectionCount,
         layerColorIndex: layerIndexMap.get(portal.layerId) ?? 0,
-        onNavigate: drillIntoLayer,
       },
     }));
 
@@ -653,8 +696,7 @@ function useLayerDetailTopology(): LayerDetailTopology & {
           id: `e-${portalEdgeIdx++}`,
           source: atomId,
           target: `portal:${portal.layerId}`,
-          style: { stroke: "rgba(212,165,116,0.2)", strokeWidth: 1, strokeDasharray: "4 4" },
-          animated: false,
+          className: "is-portal",
         });
       }
     }
@@ -671,21 +713,17 @@ function useLayerDetailTopology(): LayerDetailTopology & {
       aggEdges,
       portalNodes,
       portalEdges,
+      edgesByAtomPair,
     };
   }, [
     graph,
     nodesById,
     activeLayerId,
     persona,
-    diffMode,
-    changedNodeIds,
-    affectedNodeIds,
     focusNodeId,
     nodeTypeFilters,
-    drillIntoLayer,
     detailLevel,
     showFunctionsInClassView,
-    handleNodeSelect,
     handleContainerToggle,
   ]);
 
@@ -716,6 +754,7 @@ function useLayerDetailTopology(): LayerDetailTopology & {
       aggEdges,
       portalNodes,
       portalEdges,
+      edgesByAtomPair,
     } = built;
 
     // Build Stage 1 ELK input: containers as opaque atoms + ungrouped files
@@ -793,6 +832,7 @@ function useLayerDetailTopology(): LayerDetailTopology & {
           containers,
           nodeToContainer,
           intraContainer,
+          edgesByAtomPair,
         });
         setLayoutStatus("ready");
       })
@@ -937,20 +977,11 @@ function useLayerDetailTopology(): LayerDetailTopology & {
 }
 
 /**
- * Build a CustomFlowNode from a GraphNode. Mirrors the shape produced by
- * the inline ungroupedFlowNodes builder in useLayerDetailTopology — kept
- * symmetric so Stage 2 lazy-expanded children look the same as ungrouped
- * file nodes.
+ * Build a CustomFlowNode from a GraphNode. Used for both ungrouped atoms
+ * (Stage 1) and lazily expanded container children (Stage 2). Only static
+ * fields go into `data`; interactive state lives in the store.
  */
-function buildCustomFlowNode(
-  node: GraphNode,
-  opts: {
-    diffMode: boolean;
-    changedNodeIds: Set<string>;
-    affectedNodeIds: Set<string>;
-    onNodeClick: (nodeId: string) => void;
-  },
-): CustomFlowNode {
+function buildCustomFlowNode(node: GraphNode): CustomFlowNode {
   return {
     id: node.id,
     type: "custom" as const,
@@ -961,19 +992,6 @@ function buildCustomFlowNode(
       summary: node.summary,
       complexity: node.complexity,
       tags: node.tags,
-      isHighlighted: false,
-      searchScore: undefined,
-      isSelected: false,
-      isTourHighlighted: false,
-      isDiffChanged: opts.diffMode && opts.changedNodeIds.has(node.id),
-      isDiffAffected: opts.diffMode && opts.affectedNodeIds.has(node.id),
-      isDiffFaded:
-        opts.diffMode &&
-        !opts.changedNodeIds.has(node.id) &&
-        !opts.affectedNodeIds.has(node.id),
-      isNeighbor: false,
-      isSelectionFaded: false,
-      onNodeClick: opts.onNodeClick,
     },
   };
 }
@@ -993,21 +1011,8 @@ function buildCustomFlowNode(
  *     the underlying file→file edges from `topo.filteredEdges`.
  */
 function useLayerDetailGraph() {
-  const selectedNodeId = useDashboardStore((s) => s.selectedNodeId);
-  const searchResults = useDashboardStore((s) => s.searchResults);
-  const tourHighlightedNodeIds = useDashboardStore((s) => s.tourHighlightedNodeIds);
   const expandedContainers = useDashboardStore((s) => s.expandedContainers);
   const containerLayoutCache = useDashboardStore((s) => s.containerLayoutCache);
-  const diffMode = useDashboardStore((s) => s.diffMode);
-  const changedNodeIds = useDashboardStore((s) => s.changedNodeIds);
-  const affectedNodeIds = useDashboardStore((s) => s.affectedNodeIds);
-  const focusNodeId = useDashboardStore((s) => s.focusNodeId);
-  const selectNode = useDashboardStore((s) => s.selectNode);
-
-  const handleNodeSelect = useCallback(
-    (nodeId: string) => selectNode(nodeId),
-    [selectNode],
-  );
 
   const topo = useLayerDetailTopology();
 
@@ -1026,12 +1031,7 @@ function useLayerDetailGraph() {
         const node = nodeById.get(childId);
         const pos = cache.childPositions.get(childId);
         if (!node || !pos) continue;
-        const base = buildCustomFlowNode(node, {
-          diffMode,
-          changedNodeIds,
-          affectedNodeIds,
-          onNodeClick: handleNodeSelect,
-        });
+        const base = buildCustomFlowNode(node);
         out.push({
           ...base,
           parentId: containerId,
@@ -1046,177 +1046,22 @@ function useLayerDetailGraph() {
     containerLayoutCache,
     topo.containers,
     topo.filteredNodes,
-    diffMode,
-    changedNodeIds,
-    affectedNodeIds,
-    handleNodeSelect,
   ]);
 
-  // ── Container visual overlay flags (Task 14) ────────────────────────────
-  // O(searchResults) — bucket search hits by container atom.
-  const searchHitsByContainer = useMemo(() => {
-    const m = new Map<string, number>();
-    if (searchResults.length === 0) return m;
-    for (const r of searchResults) {
-      const cid = topo.nodeToContainer.get(r.nodeId);
-      // Only count when the file is actually inside a container (cid !== file id).
-      if (!cid || cid === r.nodeId) continue;
-      m.set(cid, (m.get(cid) ?? 0) + 1);
-    }
-    return m;
-  }, [searchResults, topo.nodeToContainer]);
-
-  // O(changed + affected) — set of container atoms touched by the diff.
-  const diffContainers = useMemo(() => {
-    const s = new Set<string>();
-    if (!diffMode) return s;
-    for (const id of changedNodeIds) {
-      const cid = topo.nodeToContainer.get(id);
-      if (cid && cid !== id) s.add(cid);
-    }
-    for (const id of affectedNodeIds) {
-      const cid = topo.nodeToContainer.get(id);
-      if (cid && cid !== id) s.add(cid);
-    }
-    return s;
-  }, [diffMode, changedNodeIds, affectedNodeIds, topo.nodeToContainer]);
-
-  // O(filteredEdges) — focus node's container + 1-hop neighbor containers.
-  const focusContainerIds = useMemo(() => {
-    const s = new Set<string>();
-    if (!focusNodeId) return s;
-    const focusCid = topo.nodeToContainer.get(focusNodeId);
-    if (focusCid && focusCid !== focusNodeId) s.add(focusCid);
-    for (const e of topo.filteredEdges) {
-      if (e.source === focusNodeId) {
-        const cid = topo.nodeToContainer.get(e.target);
-        if (cid && cid !== e.target) s.add(cid);
-      } else if (e.target === focusNodeId) {
-        const cid = topo.nodeToContainer.get(e.source);
-        if (cid && cid !== e.source) s.add(cid);
-      }
-    }
-    return s;
-  }, [focusNodeId, topo.filteredEdges, topo.nodeToContainer]);
-
-  // Selection neighbor highlighting for containers: when the selected node
-  // (or one of its neighbors) lives inside a container, that container atom
-  // should pop visually so the user can see where the relationship lives
-  // even when the container is collapsed. We piggyback on `isFocusedViaChild`
-  // since ContainerNode already styles that flag (gold border emphasis).
-  const selectionContainerIds = useMemo(() => {
-    const s = new Set<string>();
-    if (!selectedNodeId) return s;
-    const selCid = topo.nodeToContainer.get(selectedNodeId);
-    if (selCid && selCid !== selectedNodeId) s.add(selCid);
-    for (const e of topo.filteredEdges) {
-      if (e.source === selectedNodeId) {
-        const cid = topo.nodeToContainer.get(e.target);
-        if (cid && cid !== e.target) s.add(cid);
-      } else if (e.target === selectedNodeId) {
-        const cid = topo.nodeToContainer.get(e.source);
-        if (cid && cid !== e.source) s.add(cid);
-      }
-    }
-    return s;
-  }, [selectedNodeId, topo.filteredEdges, topo.nodeToContainer]);
-
-  // Combine Stage 1 nodes with Stage 2 expanded children, then apply the
-  // visual overlay (selection, search, tour) to every CustomFlowNode in
-  // the combined set. Container nodes get their own overlay branch.
+  // Only `isExpanded` is baked into container data. Search hits, diff and
+  // selection emphasis are read by ContainerNode from the store, and file
+  // nodes read their own state, so selection/search never rebuild this
+  // array or touch React Flow's node store.
   const nodes = useMemo(() => {
-    const combined: Node[] = [...topo.nodes, ...expandedChildNodes];
-
-    const searchMap = new Map(searchResults.map((r) => [r.nodeId, r.score]));
-    const tourSet = new Set(tourHighlightedNodeIds);
-
-    // Build neighbor set for selection highlighting
-    const neighborNodeIds = new Set<string>();
-    if (selectedNodeId) {
-      for (const edge of topo.filteredEdges) {
-        if (edge.source === selectedNodeId) neighborNodeIds.add(edge.target);
-        if (edge.target === selectedNodeId) neighborNodeIds.add(edge.source);
-      }
-      neighborNodeIds.add(selectedNodeId);
-    }
-
+    const combined: Node[] =
+      expandedChildNodes.length > 0 ? [...topo.nodes, ...expandedChildNodes] : topo.nodes;
     return combined.map((node) => {
-      // Portal nodes have no overlay state.
-      if (node.type === "portal") return node;
-
-      // Container nodes: apply container-specific visual flags.
-      if (node.type === "container") {
-        const cid = String(node.id);
-        const data = node.data as ContainerNodeData;
-        const isExpanded = expandedContainers.has(cid);
-        const rawHits = searchHitsByContainer.get(cid) ?? 0;
-        const hasSearchHits = rawHits > 0;
-        const searchHitCount = hasSearchHits ? rawHits : undefined;
-        const isDiffAffected = diffContainers.has(cid);
-        const isFocusedViaChild =
-          focusContainerIds.has(cid) || selectionContainerIds.has(cid);
-
-        // Skip creating a new object if nothing changed.
-        if (
-          data.isExpanded === isExpanded &&
-          data.hasSearchHits === hasSearchHits &&
-          data.searchHitCount === searchHitCount &&
-          data.isDiffAffected === isDiffAffected &&
-          data.isFocusedViaChild === isFocusedViaChild
-        ) {
-          return node;
-        }
-
-        return {
-          ...node,
-          data: {
-            ...data,
-            isExpanded,
-            hasSearchHits,
-            searchHitCount,
-            isDiffAffected,
-            isFocusedViaChild,
-          },
-        };
-      }
-
-      const searchScore = searchMap.get(node.id);
-      const isHighlighted = searchScore !== undefined;
-      const isSelected = selectedNodeId === node.id;
-      const isTourHighlighted = tourSet.has(node.id);
-      const hasSelection = !!selectedNodeId;
-      const isNeighbor = hasSelection && neighborNodeIds.has(node.id) && !isSelected;
-      const isSelectionFaded = hasSelection && !neighborNodeIds.has(node.id);
-
-      const data = node.data as CustomFlowNode["data"];
-
-      // Skip creating a new object if nothing visual changed
-      if (
-        data.isHighlighted === isHighlighted &&
-        data.searchScore === searchScore &&
-        data.isSelected === isSelected &&
-        data.isTourHighlighted === isTourHighlighted &&
-        data.isNeighbor === isNeighbor &&
-        data.isSelectionFaded === isSelectionFaded
-      ) {
-        return node;
-      }
-
-      return { ...node, data: { ...data, isHighlighted, searchScore, isSelected, isTourHighlighted, isNeighbor, isSelectionFaded } };
+      if (node.type !== "container") return node;
+      const data = node.data as ContainerNodeData;
+      const isExpanded = expandedContainers.has(String(node.id));
+      return data.isExpanded === isExpanded ? node : { ...node, data: { ...data, isExpanded } };
     });
-  }, [
-    topo.nodes,
-    expandedChildNodes,
-    topo.filteredEdges,
-    selectedNodeId,
-    searchResults,
-    tourHighlightedNodeIds,
-    expandedContainers,
-    searchHitsByContainer,
-    diffContainers,
-    focusContainerIds,
-    selectionContainerIds,
-  ]);
+  }, [topo.nodes, expandedChildNodes, expandedContainers]);
 
   // Replace aggregated edges incident to an expanded container with the
   // underlying file→file edges from filteredEdges. Aggregated edges where
@@ -1246,25 +1091,17 @@ function useLayerDetailGraph() {
         out.push(e);
         continue;
       }
-      const matching = topo.filteredEdges.filter((fe) => {
-        const fsc = topo.nodeToContainer.get(fe.source);
-        const ftc = topo.nodeToContainer.get(fe.target);
-        return fsc === srcAtom && ftc === tgtAtom;
-      });
+      const matching = topo.edgesByAtomPair.get(`${srcAtom}|${tgtAtom}`) ?? [];
       for (const m of matching) {
         const realSrc = srcExpanded ? m.source : srcAtom;
         const realTgt = tgtExpanded ? m.target : tgtAtom;
         const key = `${realSrc}|${realTgt}|${m.type}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({
-          id: `inflated-${key}`,
-          source: realSrc,
-          target: realTgt,
-          label: m.type,
-          style: { stroke: "rgba(212,165,116,0.5)", strokeWidth: 1.5 },
-          labelStyle: { fill: "#a39787", fontSize: 10 },
-        });
+        // No label: per-edge SVG labels are measured with getBBox and were
+        // the biggest cost when panning a fully expanded layer. The edge
+        // type is listed in NodeInfo instead.
+        out.push({ id: `inflated-${key}`, source: realSrc, target: realTgt });
       }
     }
     // Add intra-container edges for each expanded container so the user
@@ -1275,43 +1112,24 @@ function useLayerDetailGraph() {
       const key = `intra|${e.source}|${e.target}|${e.type}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({
-        id: key,
-        source: e.source,
-        target: e.target,
-        label: e.type,
-        style: { stroke: "rgba(212,165,116,0.5)", strokeWidth: 1.5 },
-        labelStyle: { fill: "#a39787", fontSize: 10 },
-      });
+      out.push({ id: key, source: e.source, target: e.target });
     }
     return out;
   }, [
     topo.edges,
-    topo.filteredEdges,
+    topo.edgesByAtomPair,
     topo.intraContainer,
     topo.nodeToContainer,
     expandedContainers,
   ]);
 
-  const edges = useMemo(() => {
-    // Compose: Stage 1 / inflated edges, plus portal edges (Stage 1 sources
-    // them off container atoms — re-sourcing on expand is deferred).
-    const base = [...expandedEdges, ...topo.portalEdges];
-    if (!selectedNodeId) return base;
-
-    // Apply selection-based edge styling on top of topology edges
-    return base.map((edge) => {
-      const isSelectedEdge = edge.source === selectedNodeId || edge.target === selectedNodeId;
-      // Don't restyle diff-impacted or portal edges
-      if ((edge.style as Record<string, unknown>)?.strokeDasharray) return edge;
-
-      if (isSelectedEdge) {
-        return { ...edge, animated: true, style: { stroke: "rgba(212,165,116,0.8)", strokeWidth: 2.5 }, labelStyle: { fill: "#d4a574", fontSize: 11, fontWeight: 600 } };
-      }
-      // Fade unrelated edges
-      return { ...edge, animated: false, style: { stroke: "rgba(212,165,116,0.08)", strokeWidth: 1 }, labelStyle: { fill: "rgba(163,151,135,0.2)", fontSize: 10 } };
-    });
-  }, [expandedEdges, topo.portalEdges, selectedNodeId]);
+  // Stage 1 / inflated edges, plus portal edges (Stage 1 sources them off
+  // container atoms — re-sourcing on expand is deferred). Selection
+  // emphasis is applied by <RelatedEdgeStyles>, not by rewriting edges.
+  const edges = useMemo(
+    () => (topo.portalEdges.length > 0 ? [...expandedEdges, ...topo.portalEdges] : expandedEdges),
+    [expandedEdges, topo.portalEdges],
+  );
 
   // Expose container topology so the parent component can wire auto-expand
   // triggers (focus, tour, zoom) without having to re-derive containers.
@@ -1346,7 +1164,8 @@ function GraphViewInner() {
   const pendingFocusContainer = useDashboardStore((s) => s.pendingFocusContainer);
   const setPendingFocusContainer = useDashboardStore((s) => s.setPendingFocusContainer);
   const tourFitPending = useDashboardStore((s) => s.tourFitPending);
-  const { preset } = useTheme();
+  const { resolved: resolvedTheme } = useTheme();
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   const overviewGraph = useOverviewGraph();
   const detailGraph = useLayerDetailGraph();
@@ -1518,10 +1337,14 @@ function GraphViewInner() {
     (_: React.MouseEvent, node: { id: string }) => {
       if (navigationLevel === "overview") {
         drillIntoLayer(node.id);
+      } else if (node.id.startsWith("container:")) {
+        // ContainerNode handles its own toggle; never "select" a container.
+        return;
       } else if (node.id.startsWith("portal:")) {
         const targetLayerId = node.id.replace("portal:", "");
         drillIntoLayer(targetLayerId);
       } else {
+        suppressNextSelectionFit = true;
         selectNode(node.id);
       }
     },
@@ -1534,24 +1357,31 @@ function GraphViewInner() {
 
   if (!graph) {
     return (
-      <div className="h-full w-full flex items-center justify-center bg-root rounded-lg">
-        <p className="text-text-muted text-sm">No knowledge graph loaded</p>
+      <div className="flex h-full w-full items-center justify-center bg-canvas">
+        <p className="text-sm text-muted-foreground">No knowledge graph loaded</p>
       </div>
     );
   }
 
   return (
-    <div className="h-full w-full relative">
+    <div
+      ref={canvasRef}
+      className="ua-canvas relative h-full w-full"
+    >
+      <CanvasFlags target={canvasRef} enabled={navigationLevel === "layer-detail"} />
+      <RelatedEdgeStyles edges={edges} />
       <Breadcrumb />
       {focusNodeId && navigationLevel === "layer-detail" && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10">
-          <button
+        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="rounded-full shadow-sm"
             onClick={() => setFocusNode(null)}
-            className="px-4 py-2 rounded-full bg-elevated border border-gold/30 text-gold text-xs font-semibold tracking-wider uppercase hover:bg-gold/10 transition-colors flex items-center gap-2 shadow-lg"
           >
-            <span>Showing neighborhood</span>
-            <span className="text-text-muted">&times;</span>
-          </button>
+            Showing neighborhood
+            <X />
+          </Button>
         </div>
       )}
       <ReactFlow
@@ -1566,41 +1396,42 @@ function GraphViewInner() {
         nodeTypes={nodeTypes}
         nodesDraggable={false}
         nodesConnectable={false}
+        nodesFocusable={false}
         edgesFocusable={false}
         edgesReconnectable={false}
         elementsSelectable={false}
+        onlyRenderVisibleElements
         fitView
         fitViewOptions={{ minZoom: 0.01, padding: 0.1 }}
         minZoom={0.01}
         maxZoom={2}
-        colorMode={preset.isDark ? "dark" : "light"}
+        proOptions={{ hideAttribution: true }}
+        colorMode={resolvedTheme}
       >
-        <Background variant={BackgroundVariant.Dots} color="var(--color-edge-dot)" gap={20} size={1} />
-        <Controls />
-        <MiniMap
-          nodeColor="var(--color-elevated)"
-          maskColor="var(--glass-bg)"
-          className="!bg-surface !border !border-border-subtle"
+        <Background variant={BackgroundVariant.Dots} color="var(--canvas-dot)" gap={20} size={1} />
+        <Controls
+          showInteractive={false}
+          className="!overflow-hidden !rounded-lg !border !bg-card !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button]:!fill-foreground"
         />
+        {nodes.length <= MINIMAP_MAX_NODES && (
+          <MiniMap
+            pannable
+            nodeColor="var(--muted-foreground)"
+            nodeStrokeWidth={0}
+            maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
+            className="!overflow-hidden !rounded-lg !border !bg-card !shadow-sm"
+          />
+        )}
         <TourFitView />
         <SelectedNodeFitView />
+        <ZoomLod target={canvasRef} />
       </ReactFlow>
       {(layoutStatus === "computing" || tourFitPending) && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(10,10,10,0.5)",
-            pointerEvents: "none",
-            zIndex: 10,
-          }}
-        >
-          <span style={{ color: "#d4a574", fontSize: 14 }}>
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
+          <div className="flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
+            <Loader2 className="size-3.5 animate-spin" />
             {tourFitPending ? "Locating tour highlight…" : "Computing layout…"}
-          </span>
+          </div>
         </div>
       )}
     </div>

@@ -81,13 +81,13 @@ export default function MobileLayout({
   );
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-root text-text-primary noise-overlay">
+    <div className="h-screen w-screen flex flex-col bg-background text-foreground noise-overlay">
       {/* Top bar */}
-      <header className="flex items-center gap-2 px-3 h-12 shrink-0 bg-surface border-b border-border-subtle">
+      <header className="flex items-center gap-2 px-3 h-12 shrink-0 bg-card border-b border-border">
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="w-9 h-9 flex items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors -ml-1"
+          className="w-9 h-9 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors -ml-1"
           aria-label="Open menu"
         >
           <svg
@@ -101,7 +101,7 @@ export default function MobileLayout({
           </svg>
         </button>
 
-        <h1 className="font-heading text-base flex-1 min-w-0 truncate text-center text-text-primary tracking-wide">
+        <h1 className="font-heading text-base flex-1 min-w-0 truncate text-center text-foreground tracking-wide">
           {graph?.project.name ?? t.common.appName}
         </h1>
 
@@ -110,8 +110,8 @@ export default function MobileLayout({
           onClick={() => setSearchOpen((prev) => !prev)}
           className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors -mr-1 ${
             searchOpen
-              ? "text-accent bg-accent/15"
-              : "text-text-secondary hover:text-text-primary hover:bg-elevated"
+              ? "text-highlight bg-highlight/15"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
           }`}
           aria-label={searchOpen ? "Hide search" : "Show search"}
           aria-pressed={searchOpen}
@@ -143,7 +143,7 @@ export default function MobileLayout({
 
       {/* Load error */}
       {loadError && (
-        <div className="px-4 py-3 bg-red-900/30 border-b border-red-700 text-red-200 text-sm">
+        <div className="px-4 py-3 bg-destructive/10 border-b border-destructive/30 text-destructive text-sm">
           {loadError}
         </div>
       )}
@@ -169,7 +169,7 @@ export default function MobileLayout({
         </div>
 
         <div
-          className={`absolute inset-0 overflow-auto bg-surface ${
+          className={`absolute inset-0 overflow-auto bg-card ${
             activeTab === "info" ? "" : "invisible pointer-events-none"
           }`}
           aria-hidden={activeTab !== "info"}
@@ -178,7 +178,7 @@ export default function MobileLayout({
         </div>
 
         <div
-          className={`absolute inset-0 overflow-auto bg-surface ${
+          className={`absolute inset-0 overflow-auto bg-card ${
             activeTab === "files" ? "" : "invisible pointer-events-none"
           }`}
           aria-hidden={activeTab !== "files"}
@@ -205,7 +205,7 @@ export default function MobileLayout({
           onMouseDown={closeCodeViewer}
         >
           <div
-            className="flex-1 rounded-lg border border-border-medium bg-surface shadow-2xl overflow-hidden"
+            className="flex-1 rounded-lg border border-input bg-card shadow-2xl overflow-hidden"
             onMouseDown={(event) => event.stopPropagation()}
           >
             <Suspense fallback={null}>

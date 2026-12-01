@@ -22,27 +22,27 @@ function StepNode({ data }: NodeProps<StepFlowNode>) {
     <div
       className={`rounded-lg border px-3 py-2.5 min-w-[180px] max-w-[240px] cursor-pointer transition-all ${
         isSelected
-          ? "border-accent bg-accent/10"
-          : "border-border-subtle bg-elevated hover:border-accent/40"
+          ? "border-highlight bg-highlight/10"
+          : "border-border bg-muted hover:border-highlight/40"
       }`}
       onClick={() => selectNode(data.stepId)}
     >
-      <Handle type="target" position={Position.Left} className="!bg-text-muted/40 !w-1.5 !h-1.5" />
-      <Handle type="source" position={Position.Right} className="!bg-text-muted/40 !w-1.5 !h-1.5" />
+      <Handle type="target" position={Position.Left} className="!bg-muted-foreground/40 !w-1.5 !h-1.5" />
+      <Handle type="source" position={Position.Right} className="!bg-muted-foreground/40 !w-1.5 !h-1.5" />
 
       <div className="flex items-center gap-1.5 mb-1">
-        <span className="text-[9px] font-mono text-accent/60 shrink-0">
+        <span className="text-[9px] font-mono text-highlight/60 shrink-0">
           {data.order}
         </span>
-        <span className="text-[11px] font-medium text-text-primary truncate">
+        <span className="text-[11px] font-medium text-foreground truncate">
           {data.label}
         </span>
       </div>
-      <div className="text-[10px] text-text-secondary line-clamp-2">
+      <div className="text-[10px] text-muted-foreground line-clamp-2">
         {data.summary}
       </div>
       {data.filePath && (
-        <div className="text-[9px] font-mono text-text-muted mt-1 truncate">
+        <div className="text-[9px] font-mono text-muted-foreground mt-1 truncate">
           {data.filePath}
         </div>
       )}

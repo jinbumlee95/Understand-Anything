@@ -45,7 +45,7 @@ export default function MobileBottomNav({ activeTab, onTabChange }: Props) {
   };
 
   return (
-    <nav className="flex shrink-0 bg-surface border-t border-border-subtle">
+    <nav className="flex shrink-0 bg-card border-t border-border">
       {tabOrder.map((id) => {
         const active = activeTab === id;
         return (
@@ -53,15 +53,15 @@ export default function MobileBottomNav({ activeTab, onTabChange }: Props) {
             key={id}
             type="button"
             onClick={() => onTabChange(id)}
-            className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors ${
-              active ? "text-accent" : "text-text-muted hover:text-text-secondary"
+            className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold transition-colors ${
+              active ? "text-highlight" : "text-muted-foreground hover:text-muted-foreground"
             }`}
             aria-current={active ? "page" : undefined}
           >
             <span className="w-5 h-5">{tabIcons[id]}</span>
             {labels[id]}
             {active && (
-              <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-px bg-accent" />
+              <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-px bg-highlight" />
             )}
           </button>
         );

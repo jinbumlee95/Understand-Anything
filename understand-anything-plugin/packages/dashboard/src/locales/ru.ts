@@ -84,6 +84,16 @@ export const ru = {
     info: "Информация",
     files: "Файлы",
   },
+  shell: {
+    searchShort: "Поиск узлов…",
+    noResults: "Совпадений нет",
+    clearSearch: "Очистить поиск",
+    light: "Светлая",
+    dark: "Тёмная",
+    system: "Системная",
+    categories: "Категории",
+    layers: "Слои",
+  },
   mobile: {
     graph: "Граф",
     info: "Информация",

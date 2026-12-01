@@ -6,7 +6,7 @@ import DiffToggle from "./DiffToggle";
 import LayerLegend from "./LayerLegend";
 import FilterPanel from "./FilterPanel";
 import ExportMenu from "./ExportMenu";
-import { ThemePicker } from "./ThemePicker";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface Props {
   open: boolean;
@@ -25,7 +25,7 @@ interface NodeTypeFilterDef {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted mb-3">
+    <h3 className="text-xs font-medium text-muted-foreground mb-3">
       {children}
     </h3>
   );
@@ -47,17 +47,17 @@ export default function MobileDrawer({
   const { t } = useI18n();
 
   const structuralFilters: NodeTypeFilterDef[] = [
-    { key: "code", label: t.nodeTypeLabels.code, color: "var(--color-node-file)" },
-    { key: "config", label: t.nodeTypeLabels.config, color: "var(--color-node-config)" },
-    { key: "docs", label: t.nodeTypeLabels.docs, color: "var(--color-node-document)" },
-    { key: "infra", label: t.nodeTypeLabels.infra, color: "var(--color-node-service)" },
-    { key: "data", label: t.nodeTypeLabels.data, color: "var(--color-node-table)" },
-    { key: "domain", label: t.nodeTypeLabels.domain, color: "var(--color-node-concept)" },
-    { key: "knowledge", label: t.nodeTypeLabels.knowledge, color: "var(--color-node-article)" },
+    { key: "code", label: t.nodeTypeLabels.code, color: "var(--node-file)" },
+    { key: "config", label: t.nodeTypeLabels.config, color: "var(--node-config)" },
+    { key: "docs", label: t.nodeTypeLabels.docs, color: "var(--node-document)" },
+    { key: "infra", label: t.nodeTypeLabels.infra, color: "var(--node-service)" },
+    { key: "data", label: t.nodeTypeLabels.data, color: "var(--node-table)" },
+    { key: "domain", label: t.nodeTypeLabels.domain, color: "var(--node-concept)" },
+    { key: "knowledge", label: t.nodeTypeLabels.knowledge, color: "var(--node-article)" },
   ];
 
   const knowledgeFilters: NodeTypeFilterDef[] = [
-    { key: "knowledge", label: t.nodeTypeLabels.all, color: "var(--color-node-article)" },
+    { key: "knowledge", label: t.nodeTypeLabels.all, color: "var(--node-article)" },
   ];
 
   useEffect(() => {
@@ -99,19 +99,19 @@ export default function MobileDrawer({
 
       {/* Panel */}
       <aside
-        className={`absolute left-0 top-0 bottom-0 w-[86%] max-w-[360px] bg-surface border-r border-border-subtle flex flex-col transition-transform duration-300 ease-out ${
+        className={`absolute left-0 top-0 bottom-0 w-[86%] max-w-[360px] bg-card border-r border-border flex flex-col transition-transform duration-300 ease-out ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
         role="dialog"
         aria-label="Settings"
       >
         {/* Drawer header */}
-        <header className="flex items-center justify-between px-5 py-4 border-b border-border-subtle shrink-0">
+        <header className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
           <div>
-            <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">
+            <span className="text-xs font-medium text-muted-foreground">
               {t.drawer.controls}
             </span>
-            <h2 className="font-heading text-lg text-text-primary mt-0.5 leading-none">
+            <h2 className="font-heading text-lg text-foreground mt-0.5 leading-none">
               {graph?.project.name ?? t.drawer.dashboard}
             </h2>
           </div>
@@ -119,7 +119,7 @@ export default function MobileDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className="w-9 h-9 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-elevated transition-colors"
+            className="w-9 h-9 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
             <svg
               className="w-5 h-5"
@@ -143,14 +143,14 @@ export default function MobileDrawer({
           {showViewToggle && (
             <section>
               <SectionLabel>{t.drawer.view}</SectionLabel>
-              <div className="inline-flex items-center bg-elevated rounded-lg p-0.5">
+              <div className="inline-flex items-center bg-muted rounded-lg p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode("domain")}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                     viewMode === "domain"
-                      ? "bg-accent/20 text-accent"
-                      : "text-text-muted hover:text-text-secondary"
+                      ? "bg-highlight/20 text-highlight"
+                      : "text-muted-foreground hover:text-muted-foreground"
                   }`}
                 >
                   {t.drawer.domain}
@@ -160,8 +160,8 @@ export default function MobileDrawer({
                   onClick={() => setViewMode("structural")}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                     viewMode === "structural"
-                      ? "bg-accent/20 text-accent"
-                      : "text-text-muted hover:text-text-secondary"
+                      ? "bg-highlight/20 text-highlight"
+                      : "text-muted-foreground hover:text-muted-foreground"
                   }`}
                 >
                   {t.drawer.structural}
@@ -185,10 +185,10 @@ export default function MobileDrawer({
                     key={cat.key}
                     type="button"
                     onClick={() => toggleNodeTypeFilter(cat.key)}
-                    className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                    className={`text-[10px] font-semibold px-2 py-1 rounded border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                       active
-                        ? "border-border-medium bg-elevated text-text-secondary"
-                        : "border-transparent bg-transparent text-text-muted/40 line-through"
+                        ? "border-input bg-muted text-muted-foreground"
+                        : "border-transparent bg-transparent text-muted-foreground/40 line-through"
                     }`}
                   >
                     <span
@@ -225,7 +225,7 @@ export default function MobileDrawer({
                   onTogglePathFinder();
                   onClose();
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-elevated text-text-secondary hover:text-text-primary transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-muted text-muted-foreground hover:text-foreground transition-colors"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path
@@ -237,14 +237,14 @@ export default function MobileDrawer({
                 </svg>
                 {t.drawer.path}
               </button>
-              <ThemePicker />
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={() => {
                   onShowKeyboardHelp();
                   onClose();
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-elevated text-text-secondary hover:text-text-primary transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-muted text-muted-foreground hover:text-foreground transition-colors"
                 aria-label={t.drawer.help}
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

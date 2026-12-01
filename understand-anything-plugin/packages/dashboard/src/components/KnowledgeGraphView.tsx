@@ -11,8 +11,10 @@ import type { Edge, Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
 import CustomNode from "./CustomNode";
+import { CanvasFlags, RelatedEdgeStyles, ZoomLod } from "./GraphView";
 import type { CustomNodeData } from "./CustomNode";
 import { useDashboardStore } from "../store";
+import { useTheme } from "../themes/index.ts";
 import { NODE_WIDTH, NODE_HEIGHT } from "../utils/layout";
 import {
   createFallbackGrid,
@@ -36,15 +38,15 @@ const EMPTY_EDGE_COUNTS = new Map<string, number>();
 
 /** Edge style presets by knowledge edge type. */
 const EDGE_STYLES: Record<string, React.CSSProperties> = {
-  related: { stroke: "var(--color-border-medium)", strokeWidth: 0.5, opacity: 0.12 },
-  cites: { stroke: "var(--color-node-source)", strokeWidth: 1.5, strokeDasharray: "6 3" },
-  contradicts: { stroke: "#c97070", strokeWidth: 2 },
-  builds_on: { stroke: "var(--color-node-claim)", strokeWidth: 1.5 },
-  exemplifies: { stroke: "var(--color-node-entity)", strokeWidth: 1, strokeDasharray: "3 3" },
-  categorized_under: { stroke: "var(--color-border-medium)", strokeWidth: 0.5, opacity: 0.08 },
-  authored_by: { stroke: "var(--color-node-entity)", strokeWidth: 1, strokeDasharray: "4 4" },
-  implements: { stroke: "var(--color-node-function)", strokeWidth: 1, opacity: 0.4 },
-  depends_on: { stroke: "var(--color-node-module)", strokeWidth: 1, opacity: 0.4 },
+  related: { stroke: "var(--border)", strokeWidth: 0.5, opacity: 0.12 },
+  cites: { stroke: "var(--node-source)", strokeWidth: 1.5, strokeDasharray: "6 3" },
+  contradicts: { stroke: "var(--destructive)", strokeWidth: 2 },
+  builds_on: { stroke: "var(--node-claim)", strokeWidth: 1.5 },
+  exemplifies: { stroke: "var(--node-entity)", strokeWidth: 1, strokeDasharray: "3 3" },
+  categorized_under: { stroke: "var(--border)", strokeWidth: 0.5, opacity: 0.08 },
+  authored_by: { stroke: "var(--node-entity)", strokeWidth: 1, strokeDasharray: "4 4" },
+  implements: { stroke: "var(--node-function)", strokeWidth: 1, opacity: 0.4 },
+  depends_on: { stroke: "var(--node-module)", strokeWidth: 1, opacity: 0.4 },
 };
 
 /** Compute node size based on connection count. */
@@ -121,8 +123,8 @@ function KnowledgeGraphViewInner() {
   const selectedNodeId = useDashboardStore((s) => s.selectedNodeId);
   const focusNodeId = useDashboardStore((s) => s.focusNodeId);
   const selectNode = useDashboardStore((s) => s.selectNode);
-  const searchResultsRaw = useDashboardStore((s) => s.searchResults);
-  const tourHighlightedNodeIds = useDashboardStore((s) => s.tourHighlightedNodeIds);
+  const { resolved: resolvedTheme } = useTheme();
+  const canvasRef = useRef<HTMLDivElement>(null);
   const knowledgeNodesVisible = useDashboardStore(
     (s) => s.nodeTypeFilters.knowledge !== false,
   );
@@ -136,19 +138,10 @@ function KnowledgeGraphViewInner() {
   });
 
   const onNodeClick = useCallback(
-    (nodeId: string) => selectNode(nodeId),
+    (_: React.MouseEvent, node: { id: string }) => selectNode(node.id),
     [selectNode],
   );
-
-  const searchResults = useMemo(
-    () => new Map(searchResultsRaw.map((r) => [r.nodeId, r.score])),
-    [searchResultsRaw],
-  );
-
-  const tourSet = useMemo(
-    () => new Set(tourHighlightedNodeIds),
-    [tourHighlightedNodeIds],
-  );
+  const onPaneClick = useCallback(() => selectNode(null), [selectNode]);
 
   // Filter graph — only recompute when graph data or filters change
   const filteredGraph = useMemo((): KnowledgeGraph | null => {
@@ -250,51 +243,19 @@ function KnowledgeGraphViewInner() {
     : EMPTY_POSITION_MAP;
   const edgeCounts = layoutIsReady ? layoutState.edgeCounts : EMPTY_EDGE_COUNTS;
 
-  // Build visual nodes/edges — recomputes on selection/search/tour WITHOUT re-layout
-  const { nodes, edges } = useMemo(() => {
-    if (!filteredGraph || !layoutIsReady) return { nodes: [], edges: [] };
-
-    const neighborIds = new Set<string>();
-    if (focusNodeId || selectedNodeId) {
-      const focusId = focusNodeId ?? selectedNodeId;
-      for (const edge of filteredGraph.edges) {
-        if (edge.source === focusId) neighborIds.add(edge.target);
-        if (edge.target === focusId) neighborIds.add(edge.source);
-      }
-    }
-
-    const rfNodes: Node[] = filteredGraph.nodes.map((node) => {
-      const isSelected = node.id === selectedNodeId;
-      const isFocused = node.id === focusNodeId;
-      const isNeighbor = neighborIds.has(node.id);
-      const isSelectionFaded =
-        (focusNodeId || selectedNodeId) &&
-        !isSelected &&
-        !isFocused &&
-        !isNeighbor;
-      const searchScore = searchResults.get(node.id);
-      const isHighlighted = searchScore !== undefined;
-      const isTourHighlighted = tourSet.has(node.id);
-
+  // Nodes depend only on layout. Selection, search and tour state are read
+  // per node inside CustomNode, and fading happens in CSS.
+  const nodes = useMemo<Node[]>(() => {
+    if (!filteredGraph || !layoutIsReady) return [];
+    return filteredGraph.nodes.map((node) => {
       const data: CustomNodeData = {
         label: node.name,
         nodeType: node.type,
         summary: node.summary,
         complexity: node.complexity,
-        isHighlighted,
-        searchScore,
-        isSelected,
-        isTourHighlighted,
-        isDiffChanged: false,
-        isDiffAffected: false,
-        isDiffFaded: false,
-        isNeighbor,
-        isSelectionFaded: !!isSelectionFaded,
-        onNodeClick,
         incomingCount: edgeCounts.get(node.id) ?? 0,
         tags: node.tags,
       };
-
       return {
         id: node.id,
         type: "custom" as const,
@@ -302,50 +263,26 @@ function KnowledgeGraphViewInner() {
         data,
       };
     });
+  }, [filteredGraph, layoutIsReady, positionMap, edgeCounts]);
 
-    const activeId = focusNodeId ?? selectedNodeId;
-    const rfEdges: Edge[] = filteredGraph.edges.map((e) => {
-      const baseStyle = EDGE_STYLES[e.type] ?? EDGE_STYLES.related;
-      const isConnected = activeId && (e.source === activeId || e.target === activeId);
+  const baseEdges = useMemo<Edge[]>(() => {
+    if (!filteredGraph || !layoutIsReady) return [];
+    return filteredGraph.edges.map((e) => ({
+      id: `ke-${e.source}-${e.target}-${e.type}`,
+      source: e.source,
+      target: e.target,
+      style: EDGE_STYLES[e.type] ?? EDGE_STYLES.related,
+      animated: e.type === "contradicts",
+      data: { type: e.type },
+    }));
+  }, [filteredGraph, layoutIsReady]);
 
-      // When a node is selected: highlight connected edges, dim the rest
-      let style: React.CSSProperties;
-      if (activeId) {
-        if (isConnected) {
-          style = {
-            ...baseStyle,
-            strokeWidth: Math.max(2, (baseStyle.strokeWidth as number ?? 1) * 1.5),
-            opacity: 1,
-          };
-        } else {
-          style = { ...baseStyle, opacity: 0.04 };
-        }
-      } else {
-        style = baseStyle;
-      }
-
-      return {
-        id: `ke-${e.source}-${e.target}-${e.type}`,
-        source: e.source,
-        target: e.target,
-        style,
-        animated: e.type === "contradicts" && (!activeId || !!isConnected),
-        label: isConnected && e.type !== "related" && e.type !== "categorized_under"
-          ? e.type.replace(/_/g, " ")
-          : undefined,
-        labelStyle: { fill: "var(--color-text-muted)", fontSize: 9, opacity: 0.7 },
-        labelBgStyle: { fill: "var(--color-surface)", fillOpacity: 0.9 },
-        labelBgPadding: [4, 2] as [number, number],
-        labelBgBorderRadius: 3,
-      };
-    });
-
-    return { nodes: rfNodes, edges: rfEdges };
-  }, [filteredGraph, layoutIsReady, selectedNodeId, focusNodeId, searchResults, tourSet, onNodeClick, positionMap, edgeCounts]);
+  const activeId = focusNodeId ?? selectedNodeId;
+  const edges = baseEdges;
 
   if (!graph) {
     return (
-      <div className="h-full flex items-center justify-center text-text-muted text-sm">
+      <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
         No knowledge graph available. Run /understand-knowledge to generate one.
       </div>
     );
@@ -354,7 +291,7 @@ function KnowledgeGraphViewInner() {
   if (!layoutIsReady) {
     return (
       <div
-        className="h-full flex items-center justify-center text-text-muted text-sm"
+        className="h-full flex items-center justify-center text-muted-foreground text-sm"
         role="status"
         aria-live="polite"
       >
@@ -364,10 +301,12 @@ function KnowledgeGraphViewInner() {
   }
 
   return (
-    <div className="h-full w-full relative">
+    <div ref={canvasRef} className="ua-canvas relative h-full w-full">
+      <CanvasFlags target={canvasRef} />
+      <RelatedEdgeStyles edges={edges} activeId={activeId} />
       {layoutState.hasWarning && (
         <div
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-10 rounded-md border border-border-medium bg-surface/95 px-3 py-2 text-xs text-text-muted shadow-lg"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-10 rounded-md border border-input bg-card/95 px-3 py-2 text-xs text-muted-foreground shadow-lg"
           role="status"
         >
           {t.common.forceLayoutFallback}
@@ -377,6 +316,13 @@ function KnowledgeGraphViewInner() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        onNodeClick={onNodeClick}
+        onPaneClick={onPaneClick}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        onlyRenderVisibleElements
+        colorMode={resolvedTheme}
         fitView
         fitViewOptions={{ padding: 0.15 }}
         minZoom={0.05}
@@ -387,25 +333,29 @@ function KnowledgeGraphViewInner() {
           variant={BackgroundVariant.Dots}
           gap={20}
           size={1}
-          color="var(--color-border-subtle)"
+          color="var(--canvas-dot)"
         />
-        <Controls />
+        <Controls
+          showInteractive={false}
+          className="!overflow-hidden !rounded-lg !border !bg-card !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button]:!fill-foreground"
+        />
         <MiniMap
           nodeColor={(n) => {
             const data = n.data as CustomNodeData | undefined;
             const type = data?.nodeType ?? "article";
             const colorMap: Record<string, string> = {
-              article: "var(--color-node-article)",
-              entity: "var(--color-node-entity)",
-              topic: "var(--color-node-topic)",
-              claim: "var(--color-node-claim)",
-              source: "var(--color-node-source)",
+              article: "var(--node-article)",
+              entity: "var(--node-entity)",
+              topic: "var(--node-topic)",
+              claim: "var(--node-claim)",
+              source: "var(--node-source)",
             };
-            return colorMap[type] ?? "var(--color-accent)";
+            return colorMap[type] ?? "var(--highlight)";
           }}
-          maskColor="var(--glass-bg)"
-          className="!bg-surface !border !border-border-subtle"
+          maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
+          className="!overflow-hidden !rounded-lg !border !bg-card !shadow-sm"
         />
+        <ZoomLod target={canvasRef} />
       </ReactFlow>
     </div>
   );

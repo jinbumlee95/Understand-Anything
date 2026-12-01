@@ -1,4 +1,15 @@
-import { useEffect, useRef } from "react";
+import { Braces, Download, ImageIcon, PenTool } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDashboardStore } from "../store";
 import { useI18n } from "../contexts/I18nContext";
 import type { KnowledgeGraph } from "@understand-anything/core/types";
@@ -29,21 +40,6 @@ export default function ExportMenu() {
   const persona = useDashboardStore((s) => s.persona);
   const { t } = useI18n();
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        if (exportMenuOpen) {
-          toggleExportMenu();
-        }
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [exportMenuOpen, toggleExportMenu]);
-
   const buildCleanSvg = () => {
     if (!reactFlowInstance) return null;
 
@@ -70,7 +66,7 @@ export default function ExportMenu() {
     const offsetY = -minY + padding;
 
     let svgContent = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`;
-    svgContent += `<rect width="100%" height="100%" fill="#0a0a0a"/>`;
+    svgContent += `<rect width="100%" height="100%" fill="#ffffff"/>`;
 
     edges.forEach((edge) => {
       const sourceNode = nodes.find((n) => n.id === edge.source);
@@ -82,7 +78,7 @@ export default function ExportMenu() {
       const tx = targetNode.position.x + (targetNode.width ?? 200) / 2 + offsetX;
       const ty = targetNode.position.y + (targetNode.height ?? 80) / 2 + offsetY;
 
-      svgContent += `<line x1="${sx}" y1="${sy}" x2="${tx}" y2="${ty}" stroke="rgba(212,165,116,0.3)" stroke-width="1.5"/>`;
+      svgContent += `<line x1="${sx}" y1="${sy}" x2="${tx}" y2="${ty}" stroke="#a1a1aa" stroke-width="1.5"/>`;
     });
 
     nodes.forEach((node) => {
@@ -93,8 +89,8 @@ export default function ExportMenu() {
       const w = node.width ?? 200;
       const h = node.height ?? 80;
 
-      svgContent += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#1a1a1a" stroke="rgba(212,165,116,0.2)" stroke-width="1"/>`;
-      svgContent += `<text x="${x + w / 2}" y="${y + h / 2}" fill="#d4a574" text-anchor="middle" dominant-baseline="middle" font-size="12">${escapeXml(String(node.data.label ?? node.id))}</text>`;
+      svgContent += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>`;
+      svgContent += `<text x="${x + w / 2}" y="${y + h / 2}" fill="#18181b" text-anchor="middle" dominant-baseline="middle" font-size="12">${escapeXml(String(node.data.label ?? node.id))}</text>`;
     });
 
     svgContent += `</svg>`;
@@ -216,64 +212,35 @@ export default function ExportMenu() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
-      <button
-        onClick={toggleExportMenu}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm bg-elevated text-text-secondary hover:text-text-primary transition-colors"
-        title={t.export.title}
-      >
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-          />
-        </svg>
-        {t.export.label}
-      </button>
-
-      {exportMenuOpen && (
-        <div className="absolute right-0 top-full mt-2 w-52 glass rounded-lg shadow-xl overflow-hidden animate-fade-slide-in z-50">
-          <div className="p-2">
-            <button
-              onClick={exportPNG}
-              disabled={!reactFlowInstance}
-              className="w-full flex items-center gap-3 px-3 py-2 text-sm text-text-primary hover:bg-elevated transition-colors rounded-lg text-left disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <span>{t.export.asPNG}</span>
-            </button>
-            <button
-              onClick={exportSVG}
-              disabled={!reactFlowInstance}
-              className="w-full flex items-center gap-3 px-3 py-2 text-sm text-text-primary hover:bg-elevated transition-colors rounded-lg text-left disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
-              </svg>
-              <span>{t.export.asSVG}</span>
-            </button>
-            <button
-              onClick={exportJSON}
-              disabled={!graph}
-              className="w-full flex items-center gap-3 px-3 py-2 text-sm text-text-primary hover:bg-elevated transition-colors rounded-lg text-left disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-              </svg>
-              <span>{t.export.asJSON}</span>
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+    <DropdownMenu open={exportMenuOpen} onOpenChange={(open) => {
+      if (useDashboardStore.getState().exportMenuOpen !== open) toggleExportMenu();
+    }}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-8">
+              <Download />
+              <span className="sr-only">{t.export.label}</span>
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>
+          {t.export.title} <Kbd>E</Kbd>
+        </TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuLabel>{t.export.label}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={exportPNG} disabled={!reactFlowInstance}>
+          <ImageIcon /> {t.export.asPNG}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={exportSVG} disabled={!reactFlowInstance}>
+          <PenTool /> {t.export.asSVG}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={exportJSON} disabled={!graph}>
+          <Braces /> {t.export.asJSON}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

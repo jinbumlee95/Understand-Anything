@@ -36,8 +36,8 @@ const typeBadgeColors: Record<NodeType, string> = {
 
 const complexityBadgeColors: Record<string, string> = {
   simple: "text-node-function border border-node-function/30 bg-node-function/10",
-  moderate: "text-accent-dim border border-accent-dim/30 bg-accent-dim/10",
-  complex: "text-[#c97070] border border-[#c97070]/30 bg-[#c97070]/10",
+  moderate: "text-highlight border border-highlight/30 bg-highlight/10",
+  complex: "text-rose-600 dark:text-rose-400 border border-rose-500/30 bg-rose-500/10",
 };
 
 function getDirectionalLabel(edgeType: string, isSource: boolean, t: ReturnType<typeof useI18n>["t"]): string {
@@ -56,7 +56,7 @@ function FigmaThumbnail({ node }: { node: GraphNode }) {
   const url = node.figmaMeta?.thumbnailUrl;
   if (!url) return null;
   return (
-    <div className="mb-3 rounded-lg overflow-hidden border border-border-subtle bg-elevated">
+    <div className="mb-3 rounded-lg overflow-hidden border border-border bg-muted">
       <img src={url} alt={node.name} className="w-full h-auto block" loading="lazy" />
     </div>
   );
@@ -91,11 +91,11 @@ function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: Knowled
     <div className="space-y-3">
       {categoryNode && (
         <div>
-          <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.category}</h4>
+          <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.category}</h4>
           <button
             type="button"
             onClick={() => navigateToNode(categoryNode.id)}
-            className="text-[11px] px-2 py-0.5 rounded bg-elevated text-accent hover:text-accent-bright transition-colors"
+            className="text-[11px] px-2 py-0.5 rounded bg-muted text-highlight hover:text-highlight transition-colors"
           >
             {categoryNode.name}
           </button>
@@ -103,7 +103,7 @@ function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: Knowled
       )}
       {meta?.wikilinks && meta.wikilinks.length > 0 && (
         <div>
-          <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">
+          <h4 className="text-[10px] text-muted-foreground mb-1">
             {t.nodeInfo.wikilinks} ({wikilinks.length})
           </h4>
           <div className="space-y-1 max-h-[200px] overflow-auto">
@@ -112,7 +112,7 @@ function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: Knowled
                 key={n.id}
                 type="button"
                 onClick={() => navigateToNode(n.id)}
-                className="block w-full text-left px-2 py-1.5 rounded bg-elevated hover:bg-accent/10 text-[11px] text-text-secondary hover:text-accent transition-colors truncate"
+                className="block w-full text-left px-2 py-1.5 rounded bg-muted hover:bg-highlight/10 text-[11px] text-muted-foreground hover:text-highlight transition-colors truncate"
               >
                 {n.name}
               </button>
@@ -122,7 +122,7 @@ function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: Knowled
       )}
       {backlinks.length > 0 && (
         <div>
-          <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">
+          <h4 className="text-[10px] text-muted-foreground mb-1">
             {t.nodeInfo.backlinks} ({backlinks.length})
           </h4>
           <div className="space-y-1 max-h-[200px] overflow-auto">
@@ -131,7 +131,7 @@ function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: Knowled
                 key={n.id}
                 type="button"
                 onClick={() => navigateToNode(n.id)}
-                className="block w-full text-left px-2 py-1.5 rounded bg-elevated hover:bg-accent/10 text-[11px] text-text-secondary hover:text-accent transition-colors truncate"
+                className="block w-full text-left px-2 py-1.5 rounded bg-muted hover:bg-highlight/10 text-[11px] text-muted-foreground hover:text-highlight transition-colors truncate"
               >
                 {n.name}
               </button>
@@ -141,11 +141,11 @@ function KnowledgeNodeDetails({ node, graph }: { node: GraphNode; graph: Knowled
       )}
       {meta?.content && (
         <div>
-          <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.common.preview}</h4>
-          <div className="text-[11px] text-text-secondary leading-relaxed bg-elevated rounded-lg p-3 max-h-[300px] overflow-auto whitespace-pre-wrap font-mono">
+          <h4 className="text-[10px] text-muted-foreground mb-1">{t.common.preview}</h4>
+          <div className="text-[11px] text-muted-foreground leading-relaxed bg-muted rounded-lg p-3 max-h-[300px] overflow-auto whitespace-pre-wrap font-mono">
             {meta.content.slice(0, 1500)}
             {meta.content.length > 1500 && (
-              <span className="text-text-muted">... {t.common.truncated}</span>
+              <span className="text-muted-foreground">... {t.common.truncated}</span>
             )}
           </div>
         </div>
@@ -170,28 +170,28 @@ function DomainNodeDetails({ node, graph }: { node: GraphNode; graph: KnowledgeG
       <div className="space-y-3">
         {Array.isArray(meta?.entities) && meta.entities.length > 0 ? (
           <div>
-            <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.entities}</h4>
+            <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.entities}</h4>
             <div className="flex flex-wrap gap-1">
               {meta.entities.map((e) => (
-                <span key={e} className="text-[11px] px-2 py-0.5 rounded bg-elevated text-text-secondary">{e}</span>
+                <span key={e} className="text-[11px] px-2 py-0.5 rounded bg-muted text-muted-foreground">{e}</span>
               ))}
             </div>
           </div>
         ) : null}
         {Array.isArray(meta?.businessRules) && meta.businessRules.length > 0 ? (
           <div>
-            <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.businessRules}</h4>
-            <ul className="text-[11px] text-text-secondary space-y-1">
+            <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.businessRules}</h4>
+            <ul className="text-[11px] text-muted-foreground space-y-1">
               {meta.businessRules.map((r, i) => (
-                <li key={i} className="flex gap-1.5"><span className="text-accent shrink-0">-</span>{r}</li>
+                <li key={i} className="flex gap-1.5"><span className="text-highlight shrink-0">-</span>{r}</li>
               ))}
             </ul>
           </div>
         ) : null}
         {Array.isArray(meta?.crossDomainInteractions) && meta.crossDomainInteractions.length > 0 ? (
           <div>
-            <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.crossDomain}</h4>
-            <ul className="text-[11px] text-text-secondary space-y-1">
+            <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.crossDomain}</h4>
+            <ul className="text-[11px] text-muted-foreground space-y-1">
               {meta.crossDomainInteractions.map((c, i) => (
                 <li key={i}>{c}</li>
               ))}
@@ -200,14 +200,14 @@ function DomainNodeDetails({ node, graph }: { node: GraphNode; graph: KnowledgeG
         ) : null}
         {flows.length > 0 && (
           <div>
-            <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.flows}</h4>
+            <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.flows}</h4>
             <div className="space-y-1">
               {flows.map((f) => (
                 <button
                   key={f.id}
                   type="button"
                   onClick={() => { navigateToDomain(node.id); selectNode(f.id); }}
-                  className="block w-full text-left px-2 py-1.5 rounded bg-elevated hover:bg-accent/10 text-[11px] text-text-secondary hover:text-accent transition-colors"
+                  className="block w-full text-left px-2 py-1.5 rounded bg-muted hover:bg-highlight/10 text-[11px] text-muted-foreground hover:text-highlight transition-colors"
                 >
                   {f.name}
                 </button>
@@ -230,23 +230,23 @@ function DomainNodeDetails({ node, graph }: { node: GraphNode; graph: KnowledgeG
       <div className="space-y-3">
         {meta?.entryPoint ? (
           <div>
-            <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.entryPoint}</h4>
-            <div className="text-[11px] font-mono text-accent">{meta.entryPoint}</div>
+            <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.entryPoint}</h4>
+            <div className="text-[11px] font-mono text-highlight">{meta.entryPoint}</div>
           </div>
         ) : null}
         {steps.length > 0 && (
           <div>
-            <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.steps}</h4>
+            <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.steps}</h4>
             <ol className="space-y-1">
               {steps.map((s, i) => (
                 <li key={s.id}>
                   <button
                     type="button"
                     onClick={() => selectNode(s.id)}
-                    className="block w-full text-left px-2 py-1.5 rounded bg-elevated hover:bg-accent/10 text-[11px] transition-colors"
+                    className="block w-full text-left px-2 py-1.5 rounded bg-muted hover:bg-highlight/10 text-[11px] transition-colors"
                   >
-                    <span className="text-accent/60 mr-1.5">{i + 1}.</span>
-                    <span className="text-text-secondary hover:text-accent">{s.name}</span>
+                    <span className="text-highlight/60 mr-1.5">{i + 1}.</span>
+                    <span className="text-muted-foreground hover:text-highlight">{s.name}</span>
                   </button>
                 </li>
               ))}
@@ -262,10 +262,10 @@ function DomainNodeDetails({ node, graph }: { node: GraphNode; graph: KnowledgeG
     return (
       <div className="space-y-3">
         <div>
-          <h4 className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{t.nodeInfo.implementation}</h4>
-          <div className="text-[11px] font-mono text-text-secondary">
+          <h4 className="text-[10px] text-muted-foreground mb-1">{t.nodeInfo.implementation}</h4>
+          <div className="text-[11px] font-mono text-muted-foreground">
             {node.filePath}
-            {node.lineRange && <span className="text-text-muted">:{node.lineRange[0]}-{node.lineRange[1]}</span>}
+            {node.lineRange && <span className="text-muted-foreground">:{node.lineRange[0]}-{node.lineRange[1]}</span>}
           </div>
         </div>
       </div>
@@ -302,8 +302,8 @@ export default function NodeInfo() {
 
   if (!node) {
     return (
-      <div className="h-full w-full flex items-center justify-center bg-surface">
-        <p className="text-text-muted text-sm">{t.common.selectNode}</p>
+      <div className="h-full w-full flex items-center justify-center bg-card">
+        <p className="text-muted-foreground text-sm">{t.common.selectNode}</p>
       </div>
     );
   }
@@ -342,12 +342,12 @@ export default function NodeInfo() {
         <div className="mb-3 flex items-center gap-1 flex-wrap">
           <button
             onClick={goBackNode}
-            className="text-[10px] font-semibold text-gold hover:text-gold-bright transition-colors flex items-center gap-1"
+            className="text-xs font-medium text-muted-foreground hover:text-highlight transition-colors flex items-center gap-1"
           >
             <span>←</span>
             <span>{t.common.back}</span>
           </button>
-          <span className="text-text-muted text-[10px]">│</span>
+          <span className="text-muted-foreground text-[10px]">│</span>
           {historyNodes.slice(-3).map((h, i, arr) => (
             <span key={`${h.id}-${i}`} className="flex items-center gap-1">
               <button
@@ -355,18 +355,18 @@ export default function NodeInfo() {
                   const fullIdx = historyNodes.length - arr.length + i;
                   navigateToHistoryIndex(fullIdx);
                 }}
-                className="text-[10px] text-text-muted hover:text-gold transition-colors truncate max-w-[80px]"
+                className="text-[10px] text-muted-foreground hover:text-highlight transition-colors truncate max-w-[80px]"
                 title={h.name}
               >
                 {h.name}
               </button>
               {i < arr.length - 1 && (
-                <span className="text-text-muted text-[10px]">›</span>
+                <span className="text-muted-foreground text-[10px]">›</span>
               )}
             </span>
           ))}
-          <span className="text-text-muted text-[10px]">›</span>
-          <span className="text-[10px] text-text-primary font-medium truncate max-w-[80px]">
+          <span className="text-muted-foreground text-[10px]">›</span>
+          <span className="text-[10px] text-foreground font-medium truncate max-w-[80px]">
             {node.name}
           </span>
         </div>
@@ -374,7 +374,7 @@ export default function NodeInfo() {
 
       <div className="flex items-center gap-2 mb-3">
         <span
-          className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded ${typeBadge}`}
+          className={`text-[10px] font-semibold px-2 py-0.5 rounded ${typeBadge}`}
         >
           {node.type}
         </span>
@@ -386,13 +386,13 @@ export default function NodeInfo() {
       </div>
 
       <div className="flex items-center justify-between mb-2">
-        <h2 className="text-lg font-heading text-text-primary">{node.name}</h2>
+        <h2 className="text-lg font-heading text-foreground">{node.name}</h2>
         <button
           onClick={() => setFocusNode(focusNodeId === node.id ? null : node.id)}
-          className={`text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded transition-colors ${
+          className={`text-[10px] font-semibold px-2.5 py-1 rounded transition-colors ${
             focusNodeId === node.id
-              ? "bg-gold/20 text-gold border border-gold/40"
-              : "text-text-muted border border-border-subtle hover:text-gold hover:border-gold/30"
+              ? "bg-highlight/20 text-highlight border border-highlight/40"
+              : "text-muted-foreground border border-border hover:text-highlight hover:border-highlight/30"
           }`}
         >
           {focusNodeId === node.id ? t.common.unfocus : t.common.focus}
@@ -401,19 +401,19 @@ export default function NodeInfo() {
 
       <FigmaThumbnail node={node} />
 
-      <p className="text-sm text-text-secondary mb-4 leading-relaxed">
+      <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
         {node.summary}
       </p>
 
       {node.filePath && (
-        <div className="text-xs text-text-secondary mb-4 rounded-lg border border-border-subtle bg-elevated/60 p-3">
+        <div className="text-xs text-muted-foreground mb-4 rounded-lg border border-border bg-muted/60 p-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="font-medium text-text-muted mb-1">{t.common.file}</div>
+              <div className="font-medium text-muted-foreground mb-1">{t.common.file}</div>
               <div className="font-mono truncate" title={node.filePath}>
                 {node.filePath}
                 {node.lineRange && (
-                  <span className="ml-2 text-text-muted">
+                  <span className="ml-2 text-muted-foreground">
                     L{node.lineRange[0]}-{node.lineRange[1]}
                   </span>
                 )}
@@ -422,7 +422,7 @@ export default function NodeInfo() {
             <button
               type="button"
               onClick={() => openCodeViewer(node.id)}
-              className="shrink-0 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded border border-accent/30 text-accent hover:text-accent-bright hover:border-accent/60 transition-colors"
+              className="shrink-0 text-[10px] font-semibold px-2.5 py-1 rounded border border-highlight/30 text-highlight hover:text-highlight hover:border-highlight/60 transition-colors"
             >
               {t.common.openCode}
             </button>
@@ -434,7 +434,7 @@ export default function NodeInfo() {
         <div className="mb-4">
           <button
             onClick={() => setLanguageExpanded(!languageExpanded)}
-            className="flex items-center gap-1.5 text-xs font-semibold text-accent uppercase tracking-wider mb-2 hover:text-accent-bright transition-colors"
+            className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-2 hover:text-highlight transition-colors"
           >
             <svg
               className={`w-3 h-3 transition-transform ${languageExpanded ? "rotate-90" : ""}`}
@@ -447,8 +447,8 @@ export default function NodeInfo() {
             {t.nodeInfo.languageConcepts}
           </button>
           {languageExpanded && (
-            <div className="bg-accent/5 border border-accent/20 rounded-lg p-3">
-              <p className="text-sm text-text-secondary leading-relaxed">
+            <div className="bg-highlight/5 border border-highlight/20 rounded-lg p-3">
+              <p className="text-sm text-muted-foreground leading-relaxed">
                 {node.languageNotes}
               </p>
             </div>
@@ -458,14 +458,14 @@ export default function NodeInfo() {
 
       {node.tags.length > 0 && (
         <div className="mb-4">
-          <h3 className="text-[11px] font-semibold text-accent uppercase tracking-wider mb-2">
+          <h3 className="text-xs font-medium text-muted-foreground mb-2">
             {t.common.tags}
           </h3>
           <div className="flex flex-wrap gap-1.5">
             {node.tags.map((tag) => (
               <span
                 key={tag}
-                className="text-[11px] glass text-text-secondary px-2.5 py-1 rounded-full"
+                className="text-[11px] glass text-muted-foreground px-2.5 py-1 rounded-full"
               >
                 {tag}
               </span>
@@ -487,7 +487,7 @@ export default function NodeInfo() {
       {/* Child classes/functions within this file */}
       {childNodes.length > 0 && (
         <div className="mb-4">
-          <h3 className="text-[11px] font-semibold text-gold uppercase tracking-wider mb-2">
+          <h3 className="text-xs font-medium text-muted-foreground mb-2">
             {t.nodeInfo.definedInThisFile} ({childNodes.length})
           </h3>
           <div className="space-y-1">
@@ -498,20 +498,20 @@ export default function NodeInfo() {
               return (
                 <div
                   key={child.id}
-                  className="text-xs bg-elevated rounded-lg px-3 py-2 border border-border-subtle cursor-pointer hover:border-gold/40 hover:bg-gold/5 transition-colors"
+                  className="text-xs bg-muted rounded-lg px-3 py-2 border border-border cursor-pointer hover:border-highlight/40 hover:bg-highlight/5 transition-colors"
                   onClick={() => navigateToNode(child.id)}
                 >
                   <div className="flex items-center gap-2">
-                    <span className={`text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${childTypeBadge}`}>
+                    <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${childTypeBadge}`}>
                       {child.type}
                     </span>
-                    <span className="text-text-primary truncate">{child.name}</span>
+                    <span className="text-foreground truncate">{child.name}</span>
                     <span className={`text-[9px] ml-auto ${childComplexity} px-1 py-0.5 rounded`}>
                       {child.complexity}
                     </span>
                   </div>
                   {child.summary && (
-                    <p className="text-[11px] text-text-muted mt-1 line-clamp-1 pl-1">
+                    <p className="text-[11px] text-muted-foreground mt-1 line-clamp-1 pl-1">
                       {child.summary}
                     </p>
                   )}
@@ -525,7 +525,7 @@ export default function NodeInfo() {
       {/* Other connections (excluding "contains" children) */}
       {otherConnections.length > 0 && (
         <div>
-          <h3 className="text-[11px] font-semibold text-gold uppercase tracking-wider mb-2">
+          <h3 className="text-xs font-medium text-muted-foreground mb-2">
             {t.common.connections} ({otherConnections.length})
           </h3>
           <div className="space-y-1.5">
@@ -539,14 +539,14 @@ export default function NodeInfo() {
               return (
                 <div
                   key={i}
-                  className="text-xs bg-elevated rounded-lg px-3 py-2 border border-border-subtle flex items-center gap-2 cursor-pointer hover:border-gold/40 hover:bg-gold/5 transition-colors"
+                  className="text-xs bg-muted rounded-lg px-3 py-2 border border-border flex items-center gap-2 cursor-pointer hover:border-highlight/40 hover:bg-highlight/5 transition-colors"
                   onClick={() => {
                     navigateToNode(otherId);
                   }}
                 >
-                  <span className="text-gold font-mono">{arrow}</span>
-                  <span className="text-text-muted">{dirLabel}</span>
-                  <span className="text-text-primary truncate">
+                  <span className="text-highlight font-mono">{arrow}</span>
+                  <span className="text-muted-foreground">{dirLabel}</span>
+                  <span className="text-foreground truncate">
                     {otherNode?.name ?? otherId}
                   </span>
                 </div>

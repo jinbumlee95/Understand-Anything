@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { SearchEngine } from "@understand-anything/core/search";
+import { createSearchClient, type SearchClient } from "./utils/searchClient";
 import type { SearchResult } from "@understand-anything/core/search";
 import type { GraphIssue } from "@understand-anything/core/schema";
 import type {
@@ -76,9 +76,23 @@ function buildGraphIndexes(graph: KnowledgeGraph): {
   nodesById: Map<string, GraphNode>;
   nodeIdToLayerId: Map<string, string>;
   nodeIdToLayerIds: Map<string, Set<string>>;
+  neighborsById: Map<string, string[]>;
 } {
   const nodesById = new Map<string, GraphNode>();
   for (const node of graph.nodes) nodesById.set(node.id, node);
+  const neighborsById = new Map<string, string[]>();
+  const link = (a: string, b: string) => {
+    let list = neighborsById.get(a);
+    if (!list) {
+      list = [];
+      neighborsById.set(a, list);
+    }
+    list.push(b);
+  };
+  for (const edge of graph.edges) {
+    link(edge.source, edge.target);
+    link(edge.target, edge.source);
+  }
   const nodeIdToLayerId = new Map<string, string>();
   const nodeIdToLayerIds = new Map<string, Set<string>>();
   for (const layer of graph.layers) {
@@ -92,13 +106,16 @@ function buildGraphIndexes(graph: KnowledgeGraph): {
       set.add(layer.id);
     }
   }
-  return { nodesById, nodeIdToLayerId, nodeIdToLayerIds };
+  return { nodesById, nodeIdToLayerId, nodeIdToLayerIds, neighborsById };
 }
+
+const SEARCH_DEBOUNCE_MS = 90;
+let searchDebounce: ReturnType<typeof setTimeout> | null = null;
 
 /** Maximum number of entries in the sidebar navigation history. */
 const MAX_HISTORY = 50;
 
-interface DashboardStore {
+export interface DashboardStore {
   graph: KnowledgeGraph | null;
   /** id → node lookup, rebuilt by setGraph. Empty before any graph loads. */
   nodesById: Map<string, GraphNode>;
@@ -106,10 +123,12 @@ interface DashboardStore {
   nodeIdToLayerId: Map<string, string>;
   /** id → set of every layer the node belongs to, rebuilt by setGraph. Empty before any graph loads. */
   nodeIdToLayerIds: Map<string, Set<string>>;
+  /** id → ids of every node sharing an edge with it (both directions). */
+  neighborsById: Map<string, string[]>;
   selectedNodeId: string | null;
   searchQuery: string;
   searchResults: SearchResult[];
-  searchEngine: SearchEngine | null;
+  searchClient: SearchClient | null;
   searchMode: "fuzzy" | "semantic";
   setSearchMode: (mode: "fuzzy" | "semantic") => void;
 
@@ -292,10 +311,11 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
   nodesById: new Map<string, GraphNode>(),
   nodeIdToLayerId: new Map<string, string>(),
   nodeIdToLayerIds: new Map<string, Set<string>>(),
+  neighborsById: new Map<string, string[]>(),
   selectedNodeId: null,
   searchQuery: "",
   searchResults: [],
-  searchEngine: null,
+  searchClient: null,
   searchMode: "fuzzy",
 
   navigationLevel: "overview",
@@ -364,20 +384,21 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
     })),
 
   setGraph: (graph) => {
-    const searchEngine = new SearchEngine(graph.nodes);
-    const query = get().searchQuery;
-    const searchResults = query.trim() ? searchEngine.search(query) : [];
+    get().searchClient?.dispose();
+    const searchClient = createSearchClient(graph.nodes);
     const { viewMode, domainGraph, activeDomainId } = get();
     // Preserve domain view if a domain graph is already loaded
     const keepDomainView = viewMode === "domain" && domainGraph !== null;
-    const { nodesById, nodeIdToLayerId, nodeIdToLayerIds } = buildGraphIndexes(graph);
+    const { nodesById, nodeIdToLayerId, nodeIdToLayerIds, neighborsById } =
+      buildGraphIndexes(graph);
     set({
       graph,
       nodesById,
       nodeIdToLayerId,
       nodeIdToLayerIds,
-      searchEngine,
-      searchResults,
+      neighborsById,
+      searchClient,
+      searchResults: [],
       navigationLevel: "overview",
       activeLayerId: null,
       selectedNodeId: null,
@@ -392,6 +413,8 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
       stage1Tick: 0,
       layoutIssues: [],
     });
+    const query = get().searchQuery;
+    if (query.trim()) get().setSearchQuery(query);
   },
 
   selectNode: (nodeId) => {
@@ -531,17 +554,26 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
     }),
   setSearchMode: (mode) => set({ searchMode: mode }),
   setSearchQuery: (query) => {
-    const engine = get().searchEngine;
-    const mode = get().searchMode;
-    if (!engine || !query.trim()) {
+    const client = get().searchClient;
+    if (searchDebounce !== null) clearTimeout(searchDebounce);
+    if (!client || !query.trim()) {
       set({ searchQuery: query, searchResults: [] });
       return;
     }
-    // Currently both modes use the same fuzzy engine
-    // When embeddings are available, "semantic" mode will use SemanticSearchEngine
-    void mode;
-    const searchResults = engine.search(query);
-    set({ searchQuery: query, searchResults });
+    // Query text updates immediately (input stays responsive); results
+    // arrive from the search worker after a short debounce so a burst of
+    // keystrokes costs one search, not one per character. Both modes use
+    // the same fuzzy engine until embeddings ship.
+    set({ searchQuery: query });
+    searchDebounce = setTimeout(() => {
+      searchDebounce = null;
+      void client.search(query).then((results) => {
+        if (results === null) return;
+        const state = get();
+        if (state.searchClient !== client || state.searchQuery !== query) return;
+        set({ searchResults: results });
+      });
+    }, SEARCH_DEBOUNCE_MS);
   },
 
   setPersona: (persona) =>
@@ -795,3 +827,44 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
   clearLayoutIssues: () => set({ layoutIssues: [] }),
 }));
 
+
+// ── Memoized derived selectors ──────────────────────────────────────────
+// Graph nodes subscribe to these with `(s) => selectX(s).has(id)`. Each
+// helper caches on the identity of its inputs, so a store update costs one
+// Set build plus N O(1) lookups, and only nodes whose answer changed
+// re-render.
+
+let relatedKey: { neighbors: Map<string, string[]>; id: string | null } | null = null;
+let relatedVal: Set<string> = new Set();
+/** The selected node plus its 1-hop neighbours; empty when nothing is selected. */
+export function selectRelatedSet(s: DashboardStore): Set<string> {
+  if (relatedKey?.neighbors === s.neighborsById && relatedKey.id === s.selectedNodeId) {
+    return relatedVal;
+  }
+  const next = new Set<string>();
+  if (s.selectedNodeId) {
+    next.add(s.selectedNodeId);
+    for (const n of s.neighborsById.get(s.selectedNodeId) ?? []) next.add(n);
+  }
+  relatedKey = { neighbors: s.neighborsById, id: s.selectedNodeId };
+  relatedVal = next;
+  return next;
+}
+
+let scoresKey: SearchResult[] | null = null;
+let scoresVal: Map<string, number> = new Map();
+export function selectSearchScores(s: DashboardStore): Map<string, number> {
+  if (scoresKey === s.searchResults) return scoresVal;
+  scoresKey = s.searchResults;
+  scoresVal = new Map(s.searchResults.map((r) => [r.nodeId, r.score]));
+  return scoresVal;
+}
+
+let tourKey: string[] | null = null;
+let tourVal: Set<string> = new Set();
+export function selectTourSet(s: DashboardStore): Set<string> {
+  if (tourKey === s.tourHighlightedNodeIds) return tourVal;
+  tourKey = s.tourHighlightedNodeIds;
+  tourVal = new Set(s.tourHighlightedNodeIds);
+  return tourVal;
+}

@@ -94,37 +94,37 @@ function formatBytes(bytes: number): string {
 /** Rendered markdown view for .md files, styled for the dark theme. */
 function MarkdownView({ content }: { content: string }) {
   return (
-    <div className="px-6 py-5 max-w-3xl text-sm text-text-secondary leading-relaxed">
+    <div className="px-6 py-5 max-w-3xl text-sm text-muted-foreground leading-relaxed">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          h1: ({ children }) => <h1 className="text-xl font-heading text-text-primary mt-6 mb-3 first:mt-0">{children}</h1>,
-          h2: ({ children }) => <h2 className="text-lg font-heading text-text-primary mt-5 mb-2 first:mt-0 border-b border-border-subtle pb-1">{children}</h2>,
-          h3: ({ children }) => <h3 className="text-base font-heading text-text-primary mt-4 mb-2 first:mt-0">{children}</h3>,
-          h4: ({ children }) => <h4 className="text-sm font-heading text-text-primary mt-3 mb-1.5 first:mt-0">{children}</h4>,
-          h5: ({ children }) => <h5 className="text-sm font-heading text-text-primary mt-3 mb-1.5 first:mt-0">{children}</h5>,
-          h6: ({ children }) => <h6 className="text-xs font-heading text-text-primary mt-3 mb-1.5 first:mt-0 uppercase tracking-wider">{children}</h6>,
+          h1: ({ children }) => <h1 className="text-xl font-heading text-foreground mt-6 mb-3 first:mt-0">{children}</h1>,
+          h2: ({ children }) => <h2 className="text-lg font-heading text-foreground mt-5 mb-2 first:mt-0 border-b border-border pb-1">{children}</h2>,
+          h3: ({ children }) => <h3 className="text-base font-heading text-foreground mt-4 mb-2 first:mt-0">{children}</h3>,
+          h4: ({ children }) => <h4 className="text-sm font-heading text-foreground mt-3 mb-1.5 first:mt-0">{children}</h4>,
+          h5: ({ children }) => <h5 className="text-sm font-heading text-foreground mt-3 mb-1.5 first:mt-0">{children}</h5>,
+          h6: ({ children }) => <h6 className="text-xs font-heading text-foreground mt-3 mb-1.5 first:mt-0">{children}</h6>,
           p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
           a: ({ children, href }) => (
-            <a href={href} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+            <a href={href} target="_blank" rel="noreferrer" className="text-highlight hover:underline">
               {children}
             </a>
           ),
           ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
           ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-accent/40 pl-3 text-text-muted italic mb-3">{children}</blockquote>
+            <blockquote className="border-l-2 border-highlight/40 pl-3 text-muted-foreground italic mb-3">{children}</blockquote>
           ),
-          hr: () => <hr className="border-border-subtle my-4" />,
+          hr: () => <hr className="border-border my-4" />,
           pre: ({ children }) => (
-            <pre className="bg-elevated border border-border-subtle rounded-lg p-3 mb-3 overflow-x-auto text-xs font-mono">
+            <pre className="bg-muted border border-border rounded-lg p-3 mb-3 overflow-x-auto text-xs font-mono">
               {children}
             </pre>
           ),
           code: ({ className, children }) => {
             const isInline = !className && !String(children).includes("\n");
             return isInline ? (
-              <code className="bg-elevated px-1.5 py-0.5 rounded text-[0.85em] font-mono text-accent">{children}</code>
+              <code className="bg-muted px-1.5 py-0.5 rounded text-[0.85em] font-mono text-highlight">{children}</code>
             ) : (
               <code className={className}>{children}</code>
             );
@@ -135,13 +135,13 @@ function MarkdownView({ content }: { content: string }) {
             </div>
           ),
           th: ({ children }) => (
-            <th className="border border-border-subtle bg-elevated px-2.5 py-1.5 text-left text-text-primary font-semibold">
+            <th className="border border-border bg-muted px-2.5 py-1.5 text-left text-foreground font-semibold">
               {children}
             </th>
           ),
-          td: ({ children }) => <td className="border border-border-subtle px-2.5 py-1.5">{children}</td>,
+          td: ({ children }) => <td className="border border-border px-2.5 py-1.5">{children}</td>,
           img: ({ src, alt }) => (
-            <img src={src} alt={alt} className="max-w-full rounded-lg border border-border-subtle my-2" />
+            <img src={src} alt={alt} className="max-w-full rounded-lg border border-border my-2" />
           ),
         }}
       >
@@ -158,16 +158,16 @@ function LessonMarkdown({ content }: { content: string }) {
       components={{
         p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
         strong: ({ children }) => (
-          <strong className="font-semibold text-text-primary">{children}</strong>
+          <strong className="font-semibold text-foreground">{children}</strong>
         ),
         code: ({ className, children }) => {
           const isBlock = className?.includes("language-");
           return isBlock ? (
-            <code className="block bg-elevated rounded px-2 py-1.5 mb-1.5 overflow-x-auto text-[11px] leading-relaxed">
+            <code className="block bg-muted rounded px-2 py-1.5 mb-1.5 overflow-x-auto text-[11px] leading-relaxed">
               {children}
             </code>
           ) : (
-            <code className="bg-elevated rounded px-1 py-0.5 text-[11px] text-accent">{children}</code>
+            <code className="bg-muted rounded px-1 py-0.5 text-[11px] text-highlight">{children}</code>
           );
         },
         ul: ({ children }) => (
@@ -320,8 +320,8 @@ export default function CodeViewer({
 
   if (!node) {
     return (
-      <div className="h-full w-full flex items-center justify-center bg-surface">
-        <p className="text-text-muted text-sm">{t.codeViewer.noFile}</p>
+      <div className="h-full w-full flex items-center justify-center bg-card">
+        <p className="text-muted-foreground text-sm">{t.codeViewer.noFile}</p>
       </div>
     );
   }
@@ -350,27 +350,27 @@ export default function CodeViewer({
   };
 
   return (
-    <div className="h-full w-full flex flex-col bg-surface overflow-hidden">
-      <div className="flex items-start gap-3 px-4 py-3 bg-elevated border-b border-border-subtle shrink-0">
+    <div className="h-full w-full flex flex-col bg-card overflow-hidden">
+      <div className="flex items-start gap-3 px-4 py-3 bg-muted border-b border-border shrink-0">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 mb-1">
             <span
-              className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded border"
+              className="text-[10px] font-semibold px-2 py-0.5 rounded border"
               style={{
-                color: "var(--color-node-file)",
-                borderColor: "color-mix(in srgb, var(--color-node-file) 30%, transparent)",
-                backgroundColor: "color-mix(in srgb, var(--color-node-file) 10%, transparent)",
+                color: "var(--node-file)",
+                borderColor: "color-mix(in srgb, var(--node-file) 30%, transparent)",
+                backgroundColor: "color-mix(in srgb, var(--node-file) 10%, transparent)",
               }}
             >
               {language}
             </span>
-            <span className="text-[10px] text-text-muted">{lineInfo}</span>
+            <span className="text-[10px] text-muted-foreground">{lineInfo}</span>
           </div>
-          <div className="text-sm font-heading text-text-primary truncate" title={node.name}>
+          <div className="text-sm font-heading text-foreground truncate" title={node.name}>
             {node.name}
           </div>
           {node.filePath && (
-            <div className="text-[11px] font-mono text-text-muted truncate mt-0.5" title={node.filePath}>
+            <div className="text-[11px] font-mono text-muted-foreground truncate mt-0.5" title={node.filePath}>
               {node.filePath}
             </div>
           )}
@@ -384,7 +384,7 @@ export default function CodeViewer({
             <button
               type="button"
               onClick={() => setLessonPanelOpen((open) => !open)}
-              className="xl:hidden text-[10px] uppercase tracking-wider text-accent hover:text-accent/80 transition-colors"
+              className="xl:hidden text-[10px] text-highlight hover:text-highlight/80 transition-colors"
               aria-expanded={lessonPanelOpen}
             >
               {lessonPanelOpen ? t.codeViewer.hideLesson : t.codeViewer.showLesson}
@@ -394,7 +394,7 @@ export default function CodeViewer({
             <button
               type="button"
               onClick={onExpand}
-              className="text-text-muted hover:text-text-primary transition-colors"
+              className="text-muted-foreground hover:text-foreground transition-colors"
               title={t.codeViewer.openLarger}
               aria-label={t.codeViewer.openLarger}
             >
@@ -406,7 +406,7 @@ export default function CodeViewer({
           <button
             type="button"
             onClick={handleClose}
-            className="text-text-muted hover:text-text-primary transition-colors"
+            className="text-muted-foreground hover:text-foreground transition-colors"
             title={isModal ? t.codeViewer.closeExpanded : t.codeViewer.closeViewer}
             aria-label={isModal ? t.codeViewer.closeExpanded : t.codeViewer.closeViewer}
           >
@@ -417,37 +417,37 @@ export default function CodeViewer({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col xl:flex-row overflow-hidden bg-root">
+      <div className="flex-1 min-h-0 flex flex-col xl:flex-row overflow-hidden bg-background">
         <div ref={codeScrollRef} className="flex-1 min-w-0 overflow-auto">
           {state.status === "loading" && (
-            <div className="p-5 text-sm text-text-muted">{t.codeViewer.loading}</div>
+            <div className="p-5 text-sm text-muted-foreground">{t.codeViewer.loading}</div>
           )}
 
           {state.status === "error" && (
             <div className="p-5">
-              <div className="rounded-lg border border-border-subtle bg-elevated p-4">
-                <div className="text-sm font-medium text-text-primary mb-2">{t.codeViewer.sourceUnavailable}</div>
-                <p className="text-sm text-text-secondary leading-relaxed">{state.error}</p>
+              <div className="rounded-lg border border-border bg-muted p-4">
+                <div className="text-sm font-medium text-foreground mb-2">{t.codeViewer.sourceUnavailable}</div>
+                <p className="text-sm text-muted-foreground leading-relaxed">{state.error}</p>
               </div>
             </div>
           )}
 
           {source && (
             <>
-              <div className="px-4 py-2 border-b border-border-subtle bg-surface text-[11px] text-text-muted flex items-center justify-between">
+              <div className="px-4 py-2 border-b border-border bg-card text-[11px] text-muted-foreground flex items-center justify-between">
                 <span>{source.lineCount} {t.codeViewer.linesLabel}</span>
                 <div className="flex items-center gap-3">
                   {isMarkdown && (
-                    <div className="flex items-center rounded border border-border-subtle overflow-hidden" role="group">
+                    <div className="flex items-center rounded border border-border overflow-hidden" role="group">
                       {(["rendered", "source"] as const).map((view) => (
                         <button
                           key={view}
                           type="button"
                           onClick={() => setMdView(view)}
-                          className={`px-2 py-0.5 text-[10px] uppercase tracking-wider transition-colors ${
+                          className={`px-2 py-0.5 text-[10px] transition-colors ${
                             mdView === view
-                              ? "bg-accent/15 text-accent"
-                              : "text-text-muted hover:text-text-primary"
+                              ? "bg-highlight/15 text-highlight"
+                              : "text-muted-foreground hover:text-foreground"
                           }`}
                           aria-pressed={mdView === view}
                         >
@@ -482,10 +482,10 @@ export default function CodeViewer({
                           {...lineProps}
                           data-line={lineNumber}
                           className={`${lineProps.className} flex ${
-                            isHighlighted ? "bg-accent/15" : "hover:bg-elevated/40"
+                            isHighlighted ? "bg-highlight/15" : "hover:bg-muted/40"
                           }`}
                         >
-                          <span className="w-12 shrink-0 select-none border-r border-border-subtle pr-3 text-right text-text-muted bg-surface/60">
+                          <span className="w-12 shrink-0 select-none border-r border-border pr-3 text-right text-muted-foreground bg-card/60">
                             {lineNumber}
                           </span>
                           <span className="pl-3 pr-6 whitespace-pre">
@@ -506,15 +506,15 @@ export default function CodeViewer({
 
         {lesson && (
           <aside
-            className={`${lessonPanelOpen ? "block" : "hidden"} xl:block w-full xl:w-80 shrink-0 border-t xl:border-t-0 xl:border-l border-border-subtle bg-surface overflow-y-auto max-h-[45%] xl:max-h-none`}
+            className={`${lessonPanelOpen ? "block" : "hidden"} xl:block w-full xl:w-80 shrink-0 border-t xl:border-t-0 xl:border-l border-border bg-card overflow-y-auto max-h-[45%] xl:max-h-none`}
           >
-            <div className="sticky top-0 z-10 px-4 py-2.5 bg-surface border-b border-border-subtle">
-              <h3 className="text-[11px] font-semibold text-accent uppercase tracking-wider">
+            <div className="sticky top-0 z-10 px-4 py-2.5 bg-card border-b border-border">
+              <h3 className="text-xs font-medium text-muted-foreground">
                 {t.codeViewer.lesson}
               </h3>
             </div>
             <div className="p-4 space-y-3">
-              <div className="text-sm text-text-secondary leading-relaxed">
+              <div className="text-sm text-muted-foreground leading-relaxed">
                 <LessonMarkdown content={lesson.overview} />
               </div>
 
@@ -531,8 +531,8 @@ export default function CodeViewer({
                         key={i}
                         className={`rounded-lg border transition-colors ${
                           active
-                            ? "border-accent/40 bg-accent/5"
-                            : "border-border-subtle bg-elevated hover:border-accent/20"
+                            ? "border-highlight/40 bg-highlight/5"
+                            : "border-border bg-muted hover:border-highlight/20"
                         }`}
                       >
                         <button
@@ -542,21 +542,21 @@ export default function CodeViewer({
                           className="w-full text-left px-3 py-2"
                         >
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-medium text-text-primary flex-1 min-w-0 truncate">
+                            <span className="text-xs font-medium text-foreground flex-1 min-w-0 truncate">
                               {section.title}
                             </span>
                             {section.tourOrder !== undefined && (
-                              <span className="text-[9px] font-semibold uppercase tracking-wider text-accent border border-accent/30 rounded px-1 py-0.5 shrink-0">
+                              <span className="text-[9px] font-semibold text-highlight border border-highlight/30 rounded px-1 py-0.5 shrink-0">
                                 {t.codeViewer.tourStep} {section.tourOrder}
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] font-mono text-text-muted mt-0.5">
+                          <div className="text-[10px] font-mono text-muted-foreground mt-0.5">
                             {t.codeViewer.lines} {start}–{end}
                           </div>
                         </button>
                         {active && (
-                          <div className="px-3 pb-2.5 pt-2 border-t border-border-subtle/60 text-xs text-text-secondary leading-relaxed">
+                          <div className="px-3 pb-2.5 pt-2 border-t border-border/60 text-xs text-muted-foreground leading-relaxed">
                             <LessonMarkdown content={section.explanation} />
                           </div>
                         )}
@@ -567,7 +567,7 @@ export default function CodeViewer({
               )}
 
               {lesson.sections.length === 0 && (
-                <p className="text-[11px] text-text-muted">{t.codeViewer.overviewOnly}</p>
+                <p className="text-[11px] text-muted-foreground">{t.codeViewer.overviewOnly}</p>
               )}
             </div>
           </aside>

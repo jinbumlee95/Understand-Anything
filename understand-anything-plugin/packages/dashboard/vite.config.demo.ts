@@ -8,6 +8,7 @@ export default defineConfig({
 
   resolve: {
     alias: {
+      "@/": `${path.resolve(__dirname, "src")}/`,
       "@understand-anything/core/schema": path.resolve(__dirname, "../core/dist/schema.js"),
       "@understand-anything/core/search": path.resolve(__dirname, "../core/dist/search.js"),
       "@understand-anything/core/types": path.resolve(__dirname, "../core/dist/types.js"),

@@ -84,6 +84,16 @@ export const zhTW = {
     info: "資訊",
     files: "檔案",
   },
+  shell: {
+    searchShort: "搜尋節點…",
+    noResults: "沒有符合的節點",
+    clearSearch: "清除搜尋",
+    light: "淺色",
+    dark: "深色",
+    system: "跟隨系統",
+    categories: "類別",
+    layers: "圖層",
+  },
   mobile: {
     graph: "圖谱",
     info: "資訊",

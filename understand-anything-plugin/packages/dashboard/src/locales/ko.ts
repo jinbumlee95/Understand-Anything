@@ -84,6 +84,16 @@ export const ko = {
     info: "정보",
     files: "파일",
   },
+  shell: {
+    searchShort: "노드 검색…",
+    noResults: "일치하는 노드가 없습니다",
+    clearSearch: "검색 지우기",
+    light: "라이트",
+    dark: "다크",
+    system: "시스템",
+    categories: "카테고리",
+    layers: "레이어",
+  },
   mobile: {
     graph: "그래프",
     info: "정보",

@@ -1,3 +1,8 @@
+> [!NOTE]
+> **About this fork.** I forked [Egonex-AI/Understand-Anything](https://github.com/Egonex-AI/Understand-Anything) because I didn't like the original dashboard design (the gold-on-black theme). This fork rebuilds the dashboard UI on [shadcn/ui](https://ui.shadcn.com) with neutral light/dark themes.
+>
+> I also made speed improvements based on my own preferences. On a 10,000-node test graph, selecting a node and typing in search are 15–46× faster. Some of this comes from tradeoffs: file-level edges no longer show labels, large layers use a faster but less polished layout, and panning while zoomed in is slightly slower. Everything else (analysis, skills, agents) is unchanged from upstream.
+
 <h1 align="center">Understand Anything</h1>
 
 <p align="center">

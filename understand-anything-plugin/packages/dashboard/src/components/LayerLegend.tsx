@@ -2,14 +2,19 @@ import { useDashboardStore } from "../store";
 import { useI18n } from "../contexts/I18nContext";
 
 // Shared layer color palette — used by LayerLegend, LayerClusterNode, PortalNode, and GraphView
+const layerColor = (v: string) => ({
+  bg: `color-mix(in oklch, var(${v}) 12%, transparent)`,
+  border: `color-mix(in oklch, var(${v}) 45%, transparent)`,
+  label: `var(${v})`,
+});
 export const LAYER_PALETTE = [
-  { bg: "rgba(74, 124, 155, 0.12)", border: "rgba(74, 124, 155, 0.4)", label: "#4a7c9b" },   // blue (API)
-  { bg: "rgba(90, 158, 111, 0.12)", border: "rgba(90, 158, 111, 0.4)", label: "#5a9e6f" },   // green (Data)
-  { bg: "rgba(139, 111, 176, 0.12)", border: "rgba(139, 111, 176, 0.4)", label: "#8b6fb0" }, // purple (Service)
-  { bg: "rgba(201, 160, 108, 0.12)", border: "rgba(201, 160, 108, 0.4)", label: "#c9a06c" }, // gold (Config)
-  { bg: "rgba(176, 122, 138, 0.12)", border: "rgba(176, 122, 138, 0.4)", label: "#b07a8a" }, // pink (UI)
-  { bg: "rgba(74, 155, 140, 0.12)", border: "rgba(74, 155, 140, 0.4)", label: "#4a9b8c" },   // teal (Middleware)
-  { bg: "rgba(120, 130, 145, 0.12)", border: "rgba(120, 130, 145, 0.4)", label: "#788291" }, // slate (Test)
+  layerColor("--node-file"),
+  layerColor("--node-function"),
+  layerColor("--node-class"),
+  layerColor("--node-module"),
+  layerColor("--node-pipeline"),
+  layerColor("--node-config"),
+  layerColor("--node-source"),
 ];
 
 export function getLayerColor(index: number) {
@@ -31,7 +36,7 @@ export default function LayerLegend() {
 
   return (
     <div className="flex items-center gap-2">
-      <span className="text-[11px] font-medium text-text-secondary whitespace-nowrap">
+      <span className="text-[11px] font-medium text-muted-foreground whitespace-nowrap">
         {navigationLevel === "overview"
           ? `${layers.length} ${t.layer.label}`
           : activeLayer?.name ?? t.layer.defaultName}
@@ -52,14 +57,14 @@ export default function LayerLegend() {
               />
               <span
                 className={`text-[11px] ${
-                  isActive ? "text-text-primary font-medium" : "text-text-secondary"
+                  isActive ? "text-foreground font-medium" : "text-muted-foreground"
                 }`}
                 style={{
                   opacity: navigationLevel === "layer-detail" && !isActive ? 0.4 : 1,
                 }}
               >
                 {layer.name}
-                <span className="text-text-muted ml-0.5">
+                <span className="text-muted-foreground ml-0.5">
                   ({layer.nodeIds.length})
                 </span>
               </span>

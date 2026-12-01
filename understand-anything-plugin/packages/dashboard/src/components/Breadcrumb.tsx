@@ -1,40 +1,44 @@
+import { ChevronRight, Home } from "lucide-react";
 import { useDashboardStore } from "../store";
 import { useI18n } from "../contexts/I18nContext";
+import { getLayerColor } from "./LayerLegend";
+import { Kbd } from "@/components/ui/kbd";
 
+/** Floating location pill in the top-left corner of the canvas. */
 export default function Breadcrumb() {
   const navigationLevel = useDashboardStore((s) => s.navigationLevel);
   const activeLayerId = useDashboardStore((s) => s.activeLayerId);
-  const graph = useDashboardStore((s) => s.graph);
+  const layers = useDashboardStore((s) => s.graph?.layers);
   const navigateToOverview = useDashboardStore((s) => s.navigateToOverview);
   const { t } = useI18n();
 
-  const activeLayer = graph?.layers.find((l) => l.id === activeLayerId);
+  const layerIndex = layers?.findIndex((l) => l.id === activeLayerId) ?? -1;
+  const activeLayer = layerIndex >= 0 ? layers?.[layerIndex] : undefined;
 
   return (
-    <div className="absolute top-4 left-4 z-10 flex items-center gap-2">
-      {navigationLevel === "overview" && (
-        <div className="px-4 py-2 rounded-full bg-elevated border border-border-subtle text-xs font-semibold tracking-wider uppercase text-text-secondary shadow-lg">
-          {t.breadcrumb.projectOverview}
-        </div>
-      )}
-
+    <nav className="absolute left-3 top-3 z-10 flex items-center gap-1 rounded-lg border bg-card/95 p-1 text-sm shadow-sm backdrop-blur-sm">
+      <button
+        type="button"
+        onClick={navigateToOverview}
+        disabled={navigationLevel === "overview"}
+        className="flex items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground transition-colors enabled:hover:bg-accent enabled:hover:text-foreground disabled:text-foreground"
+      >
+        <Home className="size-3.5" />
+        {navigationLevel === "overview" ? t.breadcrumb.projectOverview : t.breadcrumb.project}
+      </button>
       {navigationLevel === "layer-detail" && (
-        <div className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-elevated border border-gold/30 text-xs font-semibold tracking-wider uppercase shadow-lg">
-          <button
-            onClick={navigateToOverview}
-            className="text-gold hover:text-gold-bright transition-colors"
-          >
-            {t.breadcrumb.project}
-          </button>
-          <span className="text-text-muted">›</span>
-          <span className="text-text-primary">
+        <>
+          <ChevronRight className="size-3.5 text-muted-foreground" />
+          <span className="flex items-center gap-1.5 px-1.5 py-1 font-medium">
+            <span
+              className="size-2 rounded-full"
+              style={{ backgroundColor: getLayerColor(Math.max(0, layerIndex)).label }}
+            />
             {activeLayer?.name ?? t.layer.defaultName}
           </span>
-          <span className="text-text-muted ml-1 text-[10px] normal-case tracking-normal">
-            ({t.breadcrumb.escBack})
-          </span>
-        </div>
+          <Kbd className="mr-1">Esc</Kbd>
+        </>
       )}
-    </div>
+    </nav>
   );
 }

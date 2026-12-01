@@ -1,4 +1,10 @@
-import { useEffect, useRef } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Kbd } from "@/components/ui/kbd";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDashboardStore, ALL_NODE_TYPES, ALL_COMPLEXITIES, ALL_EDGE_CATEGORIES } from "../store";
 import type { NodeType, Complexity, EdgeCategory } from "../store";
 import { useI18n } from "../contexts/I18nContext";
@@ -13,25 +19,10 @@ export default function FilterPanel() {
   const toggleFilterPanel = useDashboardStore((s) => s.toggleFilterPanel);
   const { t } = useI18n();
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
   const allNodeTypes = ALL_NODE_TYPES;
   const allComplexities = ALL_COMPLEXITIES;
   const allEdgeCategories = ALL_EDGE_CATEGORIES;
   const layers = graph?.layers ?? [];
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        if (filterPanelOpen) {
-          toggleFilterPanel();
-        }
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [filterPanelOpen, toggleFilterPanel]);
 
   const toggleNodeType = (type: NodeType) => {
     const newTypes = new Set(filters.nodeTypes);
@@ -75,145 +66,100 @@ export default function FilterPanel() {
 
   const isActive = hasActiveFilters();
 
+  const sections: {
+    title: string;
+    items: { key: string; label: string; checked: boolean; toggle: () => void }[];
+  }[] = [
+    {
+      title: t.filterPanel.nodeTypes,
+      items: allNodeTypes.map((type) => ({
+        key: type,
+        label: type,
+        checked: filters.nodeTypes.has(type),
+        toggle: () => toggleNodeType(type),
+      })),
+    },
+    {
+      title: t.filterPanel.complexity,
+      items: allComplexities.map((c) => ({
+        key: c,
+        label: c,
+        checked: filters.complexities.has(c),
+        toggle: () => toggleComplexity(c),
+      })),
+    },
+    ...(layers.length > 0
+      ? [
+          {
+            title: t.filterPanel.layers,
+            items: layers.map((layer) => ({
+              key: layer.id,
+              label: layer.name,
+              checked: filters.layerIds.has(layer.id),
+              toggle: () => toggleLayer(layer.id),
+            })),
+          },
+        ]
+      : []),
+    {
+      title: t.filterPanel.edgeCategories,
+      items: allEdgeCategories.map((c) => ({
+        key: c,
+        label: c.replace(/-/g, " "),
+        checked: filters.edgeCategories.has(c),
+        toggle: () => toggleEdgeCategory(c),
+      })),
+    },
+  ];
+
   return (
-    <div ref={containerRef} className="relative">
-      <button
-        onClick={toggleFilterPanel}
-        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${
-          isActive
-            ? "bg-gold/20 text-gold hover:bg-gold/30"
-            : "bg-elevated text-text-secondary hover:text-text-primary"
-        }`}
-        title="Filter graph (F)"
-      >
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
-          />
-        </svg>
-        {t.common.filter}
-      </button>
-
-      {filterPanelOpen && (
-        <div className="absolute right-0 top-full mt-2 w-72 glass rounded-lg shadow-xl overflow-hidden animate-fade-slide-in z-50">
-          <div className="p-4 space-y-4">
-            {/* Node Types */}
-            <div>
-              <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-2">
-                {t.filterPanel.nodeTypes}
-              </h3>
-              <div className="space-y-1.5">
-                {allNodeTypes.map((type) => (
-                  <label
-                    key={type}
-                    className="flex items-center gap-2 cursor-pointer hover:bg-elevated/50 rounded px-2 py-1 transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={filters.nodeTypes.has(type)}
-                      onChange={() => toggleNodeType(type)}
-                      className="w-3.5 h-3.5 rounded border-border-subtle bg-elevated checked:bg-gold checked:border-gold focus:ring-0 focus:ring-offset-0 cursor-pointer"
-                    />
-                    <span className="text-sm text-text-primary capitalize">{type}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Complexity */}
-            <div>
-              <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-2">
-                {t.filterPanel.complexity}
-              </h3>
-              <div className="space-y-1.5">
-                {allComplexities.map((complexity) => (
-                  <label
-                    key={complexity}
-                    className="flex items-center gap-2 cursor-pointer hover:bg-elevated/50 rounded px-2 py-1 transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={filters.complexities.has(complexity)}
-                      onChange={() => toggleComplexity(complexity)}
-                      className="w-3.5 h-3.5 rounded border-border-subtle bg-elevated checked:bg-gold checked:border-gold focus:ring-0 focus:ring-offset-0 cursor-pointer"
-                    />
-                    <span className="text-sm text-text-primary capitalize">{complexity}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Layers */}
-            {layers.length > 0 && (
-              <div>
-                <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-2">
-                  {t.filterPanel.layers}
-                </h3>
-                <div className="space-y-1.5">
-                  {layers.map((layer) => (
+    <Popover open={filterPanelOpen} onOpenChange={(open) => {
+      if (useDashboardStore.getState().filterPanelOpen !== open) toggleFilterPanel();
+    }}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button variant={isActive ? "secondary" : "ghost"} size="icon" className="relative size-8">
+              <SlidersHorizontal />
+              {isActive && <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-highlight" />}
+              <span className="sr-only">{t.common.filter}</span>
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>
+          {t.common.filter} <Kbd>F</Kbd>
+        </TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end" className="w-72 p-0">
+        <div className="flex items-center justify-between border-b px-3 py-2">
+          <span className="text-sm font-medium">{t.common.filter}</span>
+          {isActive && (
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={resetFilters}>
+              {t.common.resetAll}
+            </Button>
+          )}
+        </div>
+        <ScrollArea className="h-[min(60vh,440px)]">
+          <div className="space-y-4 p-3">
+            {sections.map((section) => (
+              <div key={section.title}>
+                <div className="mb-1.5 text-xs font-medium text-muted-foreground">{section.title}</div>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                  {section.items.map((item) => (
                     <label
-                      key={layer.id}
-                      className="flex items-center gap-2 cursor-pointer hover:bg-elevated/50 rounded px-2 py-1 transition-colors"
+                      key={item.key}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm capitalize hover:bg-accent"
                     >
-                      <input
-                        type="checkbox"
-                        checked={filters.layerIds.has(layer.id)}
-                        onChange={() => toggleLayer(layer.id)}
-                        className="w-3.5 h-3.5 rounded border-border-subtle bg-elevated checked:bg-gold checked:border-gold focus:ring-0 focus:ring-offset-0 cursor-pointer"
-                      />
-                      <div className="w-2 h-2 rounded-full bg-gold/50 shrink-0" />
-                      <span className="text-sm text-text-primary">{layer.name}</span>
+                      <Checkbox checked={item.checked} onCheckedChange={item.toggle} />
+                      <span className="truncate">{item.label}</span>
                     </label>
                   ))}
                 </div>
               </div>
-            )}
-
-            {/* Edge Categories */}
-            <div>
-              <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-2">
-                {t.filterPanel.edgeCategories}
-              </h3>
-              <div className="space-y-1.5">
-                {allEdgeCategories.map((category) => (
-                  <label
-                    key={category}
-                    className="flex items-center gap-2 cursor-pointer hover:bg-elevated/50 rounded px-2 py-1 transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={filters.edgeCategories.has(category)}
-                      onChange={() => toggleEdgeCategory(category)}
-                      className="w-3.5 h-3.5 rounded border-border-subtle bg-elevated checked:bg-gold checked:border-gold focus:ring-0 focus:ring-offset-0 cursor-pointer"
-                    />
-                    <span className="text-sm text-text-primary capitalize">
-                      {category.replace(/-/g, " ")}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Reset Button */}
-            {isActive && (
-              <button
-                onClick={resetFilters}
-                className="w-full px-3 py-1.5 text-sm bg-elevated hover:bg-gold/20 text-text-secondary hover:text-gold rounded-lg transition-colors"
-              >
-                {t.common.resetAll}
-              </button>
-            )}
+            ))}
           </div>
-        </div>
-      )}
-    </div>
+        </ScrollArea>
+      </PopoverContent>
+    </Popover>
   );
 }

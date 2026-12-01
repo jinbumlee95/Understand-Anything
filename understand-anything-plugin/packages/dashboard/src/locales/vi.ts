@@ -84,6 +84,16 @@ export const vi = {
     info: "Thông tin",
     files: "Tệp",
   },
+  shell: {
+    searchShort: "Tìm nút…",
+    noResults: "Không có nút phù hợp",
+    clearSearch: "Xóa tìm kiếm",
+    light: "Sáng",
+    dark: "Tối",
+    system: "Hệ thống",
+    categories: "Danh mục",
+    layers: "Lớp",
+  },
   mobile: {
     graph: "Đồ thị",
     info: "Thông tin",

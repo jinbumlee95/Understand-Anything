@@ -57,19 +57,19 @@ export default function NodeTooltip({
     >
       <div className="glass-heavy rounded-lg shadow-2xl p-3 max-w-xs animate-fade-slide-in">
         {/* Header */}
-        <div className="flex items-center gap-2 mb-2 pb-2 border-b border-border-subtle">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-gold">
+        <div className="flex items-center gap-2 mb-2 pb-2 border-b border-border">
+          <span className="text-xs font-medium text-muted-foreground">
             {data.nodeType}
           </span>
           {data.complexity && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-elevated text-text-muted font-mono">
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
               {data.complexity}
             </span>
           )}
         </div>
 
         {/* Name */}
-        <h4 className="text-sm font-heading text-text-primary mb-2 break-words">
+        <h4 className="text-sm font-heading text-foreground mb-2 break-words">
           {data.label}
         </h4>
 
@@ -79,42 +79,42 @@ export default function NodeTooltip({
             <svg className="w-3 h-3 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clipRule="evenodd" />
             </svg>
-            <span className="text-text-secondary">{incomingCount} in</span>
+            <span className="text-muted-foreground">{incomingCount} in</span>
           </div>
           <div className="flex items-center gap-1">
             <svg className="w-3 h-3 text-green-400" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clipRule="evenodd" transform="rotate(180 10 10)" />
             </svg>
-            <span className="text-text-secondary">{outgoingCount} out</span>
+            <span className="text-muted-foreground">{outgoingCount} out</span>
           </div>
           <div className="flex items-center gap-1">
-            <svg className="w-3 h-3 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-3 h-3 text-highlight" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
             </svg>
-            <span className="text-gold font-medium">{totalConnections}</span>
+            <span className="text-highlight font-medium">{totalConnections}</span>
           </div>
         </div>
 
         {/* Summary */}
         {data.summary && (
-          <p className="text-xs text-text-secondary leading-relaxed mb-2">
+          <p className="text-xs text-muted-foreground leading-relaxed mb-2">
             {data.summary.length > 120 ? data.summary.slice(0, 120) + "..." : data.summary}
           </p>
         )}
 
         {/* Tags */}
         {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1 pt-2 border-t border-border-subtle">
+          <div className="flex flex-wrap gap-1 pt-2 border-t border-border">
             {tags.slice(0, 3).map((tag) => (
               <span
                 key={tag}
-                className="text-[9px] px-1.5 py-0.5 rounded-full bg-gold/10 text-gold border border-gold/30"
+                className="text-[9px] px-1.5 py-0.5 rounded-full bg-highlight/10 text-highlight border border-highlight/30"
               >
                 {tag}
               </span>
             ))}
             {tags.length > 3 && (
-              <span className="text-[9px] text-text-muted">+{tags.length - 3}</span>
+              <span className="text-[9px] text-muted-foreground">+{tags.length - 3}</span>
             )}
           </div>
         )}

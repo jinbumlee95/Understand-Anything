@@ -84,6 +84,16 @@ export const ja = {
     info: "情報",
     files: "ファイル",
   },
+  shell: {
+    searchShort: "ノードを検索…",
+    noResults: "一致するノードがありません",
+    clearSearch: "検索をクリア",
+    light: "ライト",
+    dark: "ダーク",
+    system: "システム",
+    categories: "カテゴリ",
+    layers: "レイヤー",
+  },
   mobile: {
     graph: "グラフ",
     info: "情報",

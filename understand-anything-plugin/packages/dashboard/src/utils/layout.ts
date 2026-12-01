@@ -83,6 +83,22 @@ export const ELK_DEFAULT_LAYOUT_OPTIONS: Record<string, string> = {
   "elk.padding": "[top=40,left=20,right=20,bottom=20]",
 };
 
+/**
+ * Overrides merged in by `applyElkLayout` when a graph has more than
+ * `ELK_LARGE_GRAPH_THRESHOLD` nodes. On a 1,176-atom layer these cut ELK
+ * from ~3.4 s to ~1.0 s: polyline routing (React Flow draws its own edges,
+ * so ELK's orthogonal routes were discarded anyway), a single crossing-
+ * minimisation pass, simple node placement and no post-compaction.
+ * Crossing minimisation itself stays on so big layouts remain readable.
+ */
+export const ELK_LARGE_GRAPH_THRESHOLD = 250;
+export const ELK_LARGE_GRAPH_OVERRIDES: Record<string, string> = {
+  "elk.edgeRouting": "POLYLINE",
+  "elk.layered.thoroughness": "1",
+  "elk.layered.nodePlacement.strategy": "SIMPLE",
+  "elk.layered.compaction.postCompaction.strategy": "NONE",
+};
+
 export function nodesToElkInput(
   nodes: Node[],
   edges: Edge[],

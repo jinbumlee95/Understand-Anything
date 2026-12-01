@@ -86,9 +86,9 @@ export default function SearchBar() {
 
   return (
     <div ref={containerRef} className="relative z-30">
-      <div className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-surface border-b border-border-subtle">
+      <div className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border-b border-border">
         <svg
-          className="w-4 h-4 text-text-muted shrink-0"
+          className="w-4 h-4 text-muted-foreground shrink-0"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -108,15 +108,15 @@ export default function SearchBar() {
           onFocus={() => setDropdownOpen(true)}
           placeholder={t.search.placeholder}
           data-testid="search-input"
-          className="flex-1 min-w-0 bg-elevated text-text-primary text-sm rounded-lg px-3 py-1.5 border border-border-subtle focus:outline-none focus:border-accent/50 placeholder-text-muted"
+          className="flex-1 min-w-0 bg-muted text-foreground text-sm rounded-lg px-3 py-1.5 border border-border focus:outline-none focus:border-highlight/50 placeholder:text-muted-foreground"
         />
-        <div className="flex items-center gap-1 bg-elevated rounded-lg p-0.5 shrink-0">
+        <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5 shrink-0">
           <button
             onClick={() => setSearchMode("fuzzy")}
             className={`text-[10px] px-1.5 py-0.5 rounded transition-colors ${
               searchMode === "fuzzy"
-                ? "bg-accent/20 text-accent"
-                : "text-text-muted hover:text-text-secondary"
+                ? "bg-highlight/20 text-highlight"
+                : "text-muted-foreground hover:text-muted-foreground"
             }`}
           >
             {t.search.fuzzy}
@@ -125,17 +125,17 @@ export default function SearchBar() {
             onClick={() => setSearchMode("semantic")}
             className={`text-[10px] px-1.5 py-0.5 rounded transition-colors ${
               searchMode === "semantic"
-                ? "bg-accent/20 text-accent"
-                : "text-text-muted hover:text-text-secondary"
+                ? "bg-highlight/20 text-highlight"
+                : "text-muted-foreground hover:text-muted-foreground"
             }`}
           >
             {t.search.semantic}
           </button>
         </div>
         {searchQuery.trim() && (
-          <span className="hidden sm:inline text-xs text-text-muted shrink-0">
+          <span className="hidden sm:inline text-xs text-muted-foreground shrink-0">
             {searchResults.length} {t.search.result}{searchResults.length !== 1 ? "s" : ""}{" "}
-            <span className="text-text-muted">({searchMode})</span>
+            <span className="text-muted-foreground">({searchMode})</span>
           </span>
         )}
       </div>
@@ -155,7 +155,7 @@ export default function SearchBar() {
                 key={result.nodeId}
                 type="button"
                 onClick={() => handleResultClick(result.nodeId)}
-                className="w-full flex items-center gap-3 px-3 py-2 hover:bg-elevated transition-colors text-left"
+                className="w-full flex items-center gap-3 px-3 py-2 hover:bg-muted transition-colors text-left"
               >
                 {/* Type badge */}
                 <span
@@ -165,19 +165,19 @@ export default function SearchBar() {
                 </span>
 
                 {/* Node name */}
-                <span className="text-sm text-text-primary truncate flex-1">
+                <span className="text-sm text-foreground truncate flex-1">
                   {node.name}
                 </span>
 
                 {/* Relevance bar */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="w-16 h-1.5 bg-elevated rounded-full overflow-hidden">
+                  <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-accent rounded-full"
+                      className="h-full bg-highlight rounded-full"
                       style={{ width: `${relevance}%` }}
                     />
                   </div>
-                  <span className="text-[10px] text-text-muted w-7 text-right">
+                  <span className="text-[10px] text-muted-foreground w-7 text-right">
                     {relevance}%
                   </span>
                 </div>

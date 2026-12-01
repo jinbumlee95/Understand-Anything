@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import path from 'node:path';
 
 // Single-config aggregation for the whole monorepo. Picks up:
 //   - tests/**                                          — relocated skill tests (out-of-plugin so they
@@ -10,6 +11,12 @@ import { defineConfig } from 'vitest/config';
 // invoked separately via `pnpm --filter @understand-anything/core test`; its
 // files are excluded here to avoid double-counting.
 export default defineConfig({
+  // Dashboard sources use the shadcn `@/` alias (see the dashboard's vite config).
+  resolve: {
+    alias: {
+      '@/': `${path.resolve(__dirname, 'understand-anything-plugin/packages/dashboard/src')}/`,
+    },
+  },
   test: {
     include: [
       'tests/**/*.test.{js,mjs,ts}',

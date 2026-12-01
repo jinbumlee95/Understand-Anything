@@ -40,18 +40,18 @@ export default function KeyboardShortcutsHelp({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="sticky top-0 glass-heavy border-b border-border-subtle px-6 py-4 flex items-center justify-between">
+        <div className="sticky top-0 glass-heavy border-b border-border px-6 py-4 flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-heading text-text-primary">
+            <h2 className="text-xl font-heading text-foreground">
               {t.keyboardShortcuts.title}
             </h2>
-            <p className="text-xs text-text-muted mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {t.keyboardShortcuts.toggleHint}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="text-text-muted hover:text-text-primary transition-colors"
+            className="text-muted-foreground hover:text-foreground transition-colors"
           >
             <svg
               className="w-5 h-5"
@@ -73,16 +73,16 @@ export default function KeyboardShortcutsHelp({
         <div className="p-6 space-y-6">
           {Object.entries(groupedShortcuts).map(([category, categoryShortcuts]) => (
             <div key={category}>
-              <h3 className="text-sm font-semibold text-accent uppercase tracking-wider mb-3">
+              <h3 className="text-sm font-semibold text-highlight mb-3">
                 {categoryTranslations[category] ?? category}
               </h3>
               <div className="space-y-2">
                 {categoryShortcuts.map((shortcut, index) => (
                   <div
                     key={index}
-                    className="flex items-center justify-between py-2 px-3 rounded hover:bg-elevated transition-colors"
+                    className="flex items-center justify-between py-2 px-3 rounded hover:bg-muted transition-colors"
                   >
-                    <span className="text-sm text-text-secondary">
+                    <span className="text-sm text-muted-foreground">
                       {shortcut.description}
                     </span>
                     <kbd className="kbd">{formatShortcutKey(shortcut)}</kbd>
@@ -94,8 +94,8 @@ export default function KeyboardShortcutsHelp({
         </div>
 
         {/* Footer */}
-        <div className="sticky bottom-0 glass-heavy border-t border-border-subtle px-6 py-3 text-center">
-          <p className="text-xs text-text-muted">
+        <div className="sticky bottom-0 glass-heavy border-t border-border px-6 py-3 text-center">
+          <p className="text-xs text-muted-foreground">
             {t.keyboardShortcuts.closeHint}
           </p>
         </div>

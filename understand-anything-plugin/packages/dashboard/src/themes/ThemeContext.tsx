@@ -3,99 +3,96 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
-import type { HeadingFont, PresetId, ThemeConfig, ThemePreset } from "./types.ts";
-import { DEFAULT_THEME_CONFIG } from "./types.ts";
-import { getPreset } from "./presets.ts";
-import { applyTheme } from "./theme-engine.ts";
 
-const STORAGE_KEY = "ua-theme";
+export type ThemeMode = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
+
+/**
+ * Optional theme hint from `meta.json`. Older graphs carry a `presetId`
+ * from the previous preset system (`dark-gold`, `light-minimal`, ...);
+ * only its light/dark half is honoured now.
+ */
+export interface ThemeConfig {
+  mode?: ThemeMode;
+  presetId?: string;
+}
+
+const STORAGE_KEY = "ua-theme-mode";
 
 interface ThemeContextValue {
-  config: ThemeConfig;
-  preset: ThemePreset;
-  setPreset: (presetId: PresetId) => void;
-  setAccent: (accentId: string) => void;
-  setHeadingFont: (font: HeadingFont) => void;
+  mode: ThemeMode;
+  resolved: ResolvedTheme;
+  setMode: (mode: ThemeMode) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function loadFromLocalStorage(): ThemeConfig | null {
+function readStoredMode(): ThemeMode | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.presetId === "string" && typeof parsed.accentId === "string") {
-      return parsed as ThemeConfig;
-    }
-    return null;
+    const v = localStorage.getItem(STORAGE_KEY);
+    return v === "light" || v === "dark" || v === "system" ? v : null;
   } catch {
     return null;
   }
 }
 
-function saveToLocalStorage(config: ThemeConfig): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-  } catch {
-    // Storage full or unavailable — ignore
-  }
+function modeFromMeta(meta?: ThemeConfig | null): ThemeMode | null {
+  if (!meta) return null;
+  if (meta.mode) return meta.mode;
+  if (meta.presetId) return meta.presetId.startsWith("light") ? "light" : "dark";
+  return null;
 }
 
-function resolveInitialTheme(metaTheme?: ThemeConfig | null): ThemeConfig {
-  return loadFromLocalStorage() ?? metaTheme ?? DEFAULT_THEME_CONFIG;
+function systemPrefersDark(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches;
 }
 
-interface ThemeProviderProps {
+export function ThemeProvider({
+  metaTheme,
+  children,
+}: {
   metaTheme?: ThemeConfig | null;
   children: ReactNode;
-}
+}) {
+  const [mode, setModeState] = useState<ThemeMode>(() => readStoredMode() ?? "system");
+  const [systemDark, setSystemDark] = useState(systemPrefersDark);
 
-export function ThemeProvider({ metaTheme, children }: ThemeProviderProps) {
-  const [config, setConfig] = useState<ThemeConfig>(() => resolveInitialTheme(metaTheme));
-  const initialized = useRef(false);
-
-  // Apply theme on mount and config changes
+  // meta.json arrives async; it only wins when the viewer has no saved choice.
   useEffect(() => {
-    applyTheme(config);
-    if (initialized.current) {
-      saveToLocalStorage(config);
-    }
-    initialized.current = true;
-  }, [config]);
-
-  // Update if metaTheme arrives later (async fetch) and no localStorage preference exists
-  useEffect(() => {
-    if (metaTheme && !loadFromLocalStorage()) {
-      setConfig(metaTheme);
-    }
+    const fromMeta = modeFromMeta(metaTheme);
+    if (fromMeta && !readStoredMode()) setModeState(fromMeta);
   }, [metaTheme]);
 
-  const setPreset = useCallback((presetId: PresetId) => {
-    setConfig((_prev) => {
-      const newPreset = getPreset(presetId);
-      return { presetId, accentId: newPreset.defaultAccentId };
-    });
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  const setAccent = useCallback((accentId: string) => {
-    setConfig((prev) => ({ ...prev, accentId }));
-  }, []);
+  const resolved: ResolvedTheme = mode === "system" ? (systemDark ? "dark" : "light") : mode;
 
-  const setHeadingFont = useCallback((font: HeadingFont) => {
-    setConfig((prev) => ({ ...prev, headingFont: font }));
-  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("dark", resolved === "dark");
+    root.setAttribute("data-theme", resolved);
+  }, [resolved]);
 
-  const preset = getPreset(config.presetId);
+  const setMode = useCallback((next: ThemeMode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // storage unavailable — keep the in-memory choice
+    }
+  }, []);
 
   return (
-    <ThemeContext.Provider value={{ config, preset, setPreset, setAccent, setHeadingFont }}>
-      {children}
-    </ThemeContext.Provider>
+    <ThemeContext.Provider value={{ mode, resolved, setMode }}>{children}</ThemeContext.Provider>
   );
 }
 

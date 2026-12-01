@@ -103,11 +103,11 @@ function FileTreeRow({
         <button
           type="button"
           onClick={() => toggleFolder(entry.path)}
-          className="w-full flex items-center gap-1.5 py-1.5 pr-3 text-left text-xs text-text-secondary hover:text-text-primary hover:bg-elevated transition-colors"
+          className="w-full flex items-center gap-1.5 py-1.5 pr-3 text-left text-xs text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           style={{ paddingLeft }}
           title={entry.path}
         >
-          <span className="w-3 text-text-muted">{isExpanded ? "v" : ">"}</span>
+          <span className="w-3 text-muted-foreground">{isExpanded ? "v" : ">"}</span>
           <span className="truncate font-medium">{entry.name}</span>
         </button>
         {isExpanded &&
@@ -129,11 +129,11 @@ function FileTreeRow({
     <button
       type="button"
       onDoubleClick={() => entry.nodeId && openFile(entry.nodeId)}
-      className="w-full flex items-center gap-1.5 py-1.5 pr-3 text-left text-xs text-text-secondary hover:text-accent hover:bg-accent/5 transition-colors"
+      className="w-full flex items-center gap-1.5 py-1.5 pr-3 text-left text-xs text-muted-foreground hover:text-highlight hover:bg-highlight/5 transition-colors"
       style={{ paddingLeft }}
       title={`${entry.path} - double-click to open`}
     >
-      <span className="w-3 text-text-muted">-</span>
+      <span className="w-3 text-muted-foreground">-</span>
       <span className="truncate font-mono">{entry.name}</span>
     </button>
   );
@@ -177,7 +177,7 @@ export default function FileExplorer() {
 
   if (!graph) {
     return (
-      <div className="h-full flex items-center justify-center p-5 text-sm text-text-muted">
+      <div className="h-full flex items-center justify-center p-5 text-sm text-muted-foreground">
         {t.common.noGraphLoaded}
       </div>
     );
@@ -185,17 +185,17 @@ export default function FileExplorer() {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="px-4 py-3 border-b border-border-subtle shrink-0">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+      <div className="px-4 py-3 border-b border-border shrink-0">
+        <div className="text-xs font-medium text-muted-foreground">
           {t.fileExplorer.analyzedFiles}
         </div>
-        <div className="text-xs text-text-muted mt-1">
+        <div className="text-xs text-muted-foreground mt-1">
           {totalFiles} {t.fileExplorer.filesFromGraph}
         </div>
       </div>
       <div className="flex-1 overflow-auto py-2">
         {entries.length === 0 ? (
-          <div className="px-4 py-6 text-sm text-text-muted">{t.fileExplorer.noFilePathsFound}</div>
+          <div className="px-4 py-6 text-sm text-muted-foreground">{t.fileExplorer.noFilePathsFound}</div>
         ) : (
           entries.map((entry) => (
             <FileTreeRow

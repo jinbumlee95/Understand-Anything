@@ -172,15 +172,15 @@ export default function StalenessBanner({ freshness }: StalenessBannerProps) {
   const hiddenFileCount = content.changedFiles.length - visibleFiles.length;
 
   return (
-    <div className="bg-amber-950/30 border-b border-amber-700 text-amber-100 text-sm">
+    <div className="border-b bg-amber-500/[0.06] text-sm">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="w-full flex items-start gap-3 px-5 py-3 text-left hover:bg-amber-900/10 transition-colors"
+        className="flex w-full items-start gap-3 px-4 py-2 text-left transition-colors hover:bg-muted/50"
       >
         <svg
-          className="w-4 h-4 shrink-0 mt-0.5 text-amber-400"
+          className="mt-0.5 size-4 shrink-0 text-amber-500"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -193,30 +193,30 @@ export default function StalenessBanner({ freshness }: StalenessBannerProps) {
           />
         </svg>
         <span className="flex-1 min-w-0">
-          <span className="block font-semibold">{content.title}</span>
-          <span className="block text-amber-100/80">{content.summary}</span>
-          <span className="block text-amber-100/70">{content.action}</span>
+          <span className="block font-medium text-foreground">{content.title}</span>
+          <span className="text-muted-foreground">{content.summary} </span>
+          <span className="text-muted-foreground">{content.action}</span>
         </span>
         {hasFiles && (
-          <span className="text-xs text-amber-300/70 shrink-0">
+          <span className="shrink-0 text-xs text-muted-foreground">
             {expanded ? "hide files" : "show files"}
           </span>
         )}
       </button>
 
       {expanded && hasFiles && (
-        <div className="px-5 pb-3">
-          <div className="border-t border-amber-700/40 pt-2 flex flex-wrap gap-1.5">
+        <div className="px-4 pb-2.5">
+          <div className="border-t pt-2 flex flex-wrap gap-1.5">
             {visibleFiles.map((file) => (
               <code
                 key={file}
-                className="px-1.5 py-0.5 rounded bg-amber-900/30 text-[11px] text-amber-100"
+                className="px-1.5 py-0.5 rounded bg-muted text-[11px] text-foreground"
               >
                 {file}
               </code>
             ))}
             {hiddenFileCount > 0 && (
-              <span className="text-xs text-amber-200/60">
+              <span className="text-xs text-muted-foreground">
                 +{hiddenFileCount} more
               </span>
             )}

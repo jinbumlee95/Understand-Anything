@@ -1,217 +1,240 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @source "./**/*.{ts,tsx,js,jsx,html}";
 @source "../index.html";
 
-@theme {
-  /* Base */
-  --color-root: #0a0a0a;
-  --color-surface: #111111;
-  --color-elevated: #1a1a1a;
-  --color-panel: #141414;
+@custom-variant dark (&:is(.dark *));
 
-  /* Accent */
-  --color-accent: #d4a574;
-  --color-accent-dim: #c9a96e;
-  --color-accent-bright: #e8c49a;
+/* ── Design tokens (shadcn/ui, zinc base) ─────────────────────────────── */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: oklch(0.21 0.006 285.885);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.92 0.004 286.32);
+  --input: oklch(0.92 0.004 286.32);
+  --ring: oklch(0.705 0.015 286.067);
 
-  /* Text */
-  --color-text-primary: #f5f0eb;
-  --color-text-secondary: #a39787;
-  --color-text-muted: #6b5f53;
+  /* App-specific */
+  --canvas: oklch(0.985 0.001 286.375);
+  --canvas-dot: oklch(0.871 0.006 286.286);
+  --highlight: oklch(0.546 0.245 262.881);
+  --highlight-soft: oklch(0.546 0.245 262.881 / 0.12);
+  --edge: oklch(0.705 0.015 286.067 / 0.55);
+  --edge-strong: oklch(0.546 0.245 262.881 / 0.85);
+  --diff-changed: oklch(0.577 0.245 27.325);
+  --diff-affected: oklch(0.666 0.179 58.318);
 
-  /* Borders */
-  --color-border-subtle: rgba(212, 165, 116, 0.12);
-  --color-border-medium: rgba(212, 165, 116, 0.25);
-
-  /* Node types */
-  --color-node-file: #4a7c9b;
-  --color-node-function: #5a9e6f;
-  --color-node-class: #8b6fb0;
-  --color-node-module: #c9a06c;
-  --color-node-concept: #b07a8a;
-  --color-node-config: #5eead4;
-  --color-node-document: #7dd3fc;
-  --color-node-service: #a78bfa;
-  --color-node-table: #6ee7b7;
-  --color-node-endpoint: #fdba74;
-  --color-node-pipeline: #fda4af;
-  --color-node-schema: #fcd34d;
-  --color-node-resource: #a5b4fc;
-
-  /* Knowledge node types */
-  --color-node-article: #d4a574;
-  --color-node-entity: #7ba4c9;
-  --color-node-topic: #c9b06c;
-  --color-node-claim: #6fb07a;
-  --color-node-source: #8a8a8a;
-
-  /* Diff */
-  --color-diff-changed: #e05252;
-  --color-diff-affected: #d4a030;
-  --color-diff-changed-dim: rgba(224, 82, 82, 0.25);
-  --color-diff-affected-dim: rgba(212, 160, 48, 0.25);
-
-  /* Glass */
-  --glass-bg: rgba(20, 20, 20, 0.8);
-  --glass-bg-heavy: rgba(20, 20, 20, 0.95);
-  --glass-border: rgba(212, 165, 116, 0.1);
-  --glass-border-heavy: rgba(212, 165, 116, 0.15);
-
-  /* Scrollbar */
-  --scrollbar-thumb: rgba(212, 165, 116, 0.2);
-  --scrollbar-thumb-hover: rgba(212, 165, 116, 0.35);
-
-  /* Glow */
-  --glow-accent: rgba(212, 165, 116, 0.15);
-  --glow-accent-strong: rgba(212, 165, 116, 0.4);
-  --glow-accent-pulse: rgba(212, 165, 116, 0.6);
-
-  /* Edges */
-  --color-edge: rgba(212, 165, 116, 0.3);
-  --color-edge-dim: rgba(212, 165, 116, 0.08);
-  --color-edge-dot: rgba(212, 165, 116, 0.15);
-
-  /* Accent overlays */
-  --color-accent-overlay-bg: rgba(212, 165, 116, 0.05);
-  --color-accent-overlay-border: rgba(212, 165, 116, 0.25);
-
-  /* Kbd */
-  --kbd-bg: rgba(212, 165, 116, 0.1);
-
-  /* Typography */
-  --font-serif: 'DM Serif Display', Georgia, serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --font-heading: var(--font-serif);
+  --node-file: oklch(0.588 0.158 241.966);
+  --node-function: oklch(0.596 0.145 163.225);
+  --node-class: oklch(0.558 0.288 302.321);
+  --node-module: oklch(0.646 0.222 41.116);
+  --node-concept: oklch(0.645 0.246 16.439);
+  --node-config: oklch(0.6 0.118 184.704);
+  --node-document: oklch(0.623 0.214 259.815);
+  --node-service: oklch(0.585 0.233 277.117);
+  --node-table: oklch(0.627 0.194 149.214);
+  --node-endpoint: oklch(0.705 0.213 47.604);
+  --node-pipeline: oklch(0.656 0.241 354.308);
+  --node-schema: oklch(0.681 0.162 75.834);
+  --node-resource: oklch(0.585 0.233 277.117);
+  --node-article: oklch(0.623 0.214 259.815);
+  --node-entity: oklch(0.588 0.158 241.966);
+  --node-topic: oklch(0.681 0.162 75.834);
+  --node-claim: oklch(0.596 0.145 163.225);
+  --node-source: oklch(0.552 0.016 285.938);
 }
 
-.font-heading { font-family: var(--font-heading); }
+.dark {
+  --background: oklch(0.141 0.005 285.823);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.21 0.006 285.885);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.21 0.006 285.885);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.92 0.004 286.32);
+  --primary-foreground: oklch(0.21 0.006 285.885);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.274 0.006 286.033);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: oklch(0.274 0.006 286.033);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.552 0.016 285.938);
 
-/* Base styles */
-html {
-  transition: background-color 0.2s ease, color 0.2s ease;
+  --canvas: oklch(0.141 0.005 285.823);
+  --canvas-dot: oklch(0.32 0.006 286.033);
+  --highlight: oklch(0.707 0.165 254.624);
+  --highlight-soft: oklch(0.707 0.165 254.624 / 0.16);
+  --edge: oklch(0.552 0.016 285.938 / 0.6);
+  --edge-strong: oklch(0.707 0.165 254.624 / 0.9);
+  --diff-changed: oklch(0.704 0.191 22.216);
+  --diff-affected: oklch(0.828 0.189 84.429);
+
+  --node-file: oklch(0.746 0.16 232.661);
+  --node-function: oklch(0.765 0.177 163.223);
+  --node-class: oklch(0.714 0.203 305.504);
+  --node-module: oklch(0.75 0.183 55.934);
+  --node-concept: oklch(0.712 0.194 13.428);
+  --node-config: oklch(0.777 0.152 181.912);
+  --node-document: oklch(0.707 0.165 254.624);
+  --node-service: oklch(0.673 0.182 276.935);
+  --node-table: oklch(0.792 0.209 151.711);
+  --node-endpoint: oklch(0.75 0.183 55.934);
+  --node-pipeline: oklch(0.718 0.202 349.761);
+  --node-schema: oklch(0.828 0.189 84.429);
+  --node-resource: oklch(0.673 0.182 276.935);
+  --node-article: oklch(0.707 0.165 254.624);
+  --node-entity: oklch(0.746 0.16 232.661);
+  --node-topic: oklch(0.828 0.189 84.429);
+  --node-claim: oklch(0.765 0.177 163.223);
+  --node-source: oklch(0.705 0.015 286.067);
 }
 
-body {
-  font-family: var(--font-sans);
-  background-color: var(--color-root);
-  color: var(--color-text-primary);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-canvas: var(--canvas);
+  --color-highlight: var(--highlight);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-diff-changed: var(--diff-changed);
+  --color-diff-affected: var(--diff-affected);
+  --color-node-file: var(--node-file);
+  --color-node-function: var(--node-function);
+  --color-node-class: var(--node-class);
+  --color-node-module: var(--node-module);
+  --color-node-concept: var(--node-concept);
+  --color-node-config: var(--node-config);
+  --color-node-document: var(--node-document);
+  --color-node-service: var(--node-service);
+  --color-node-table: var(--node-table);
+  --color-node-endpoint: var(--node-endpoint);
+  --color-node-pipeline: var(--node-pipeline);
+  --color-node-schema: var(--node-schema);
+  --color-node-resource: var(--node-resource);
+  --color-node-article: var(--node-article);
+  --color-node-entity: var(--node-entity);
+  --color-node-topic: var(--node-topic);
+  --color-node-claim: var(--node-claim);
+  --color-node-source: var(--node-source);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
-/* Subtle noise texture overlay */
-.noise-overlay::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0.03;
-  pointer-events: none;
-  z-index: 9999;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
-}
-
-/* Glass utility */
-.glass {
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.glass-heavy {
-  background: var(--glass-bg-heavy);
-  border: 1px solid var(--glass-border-heavy);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-}
-
-/* Keyboard shortcut key styling */
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.75rem;
-  height: 1.75rem;
-  padding: 0 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-accent);
-  background: var(--kbd-bg);
-  border: 1px solid var(--color-border-medium);
-  border-radius: 0.25rem;
-  box-shadow: 0 1px 0 var(--scrollbar-thumb);
-}
-
-/* Animation keyframes */
-@keyframes fadeSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
   }
 }
 
-@keyframes slideUp {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
+/* ── Graph canvas ─────────────────────────────────────────────────────────
+ * Selection and diff emphasis are driven by CSS attributes on the canvas
+ * wrapper and on individual nodes/edges, not by re-rendering every node.
+ * Toggling `data-dim` on the wrapper fades every unrelated element in one
+ * style recalculation instead of N React renders.
+ */
+.react-flow__background {
+  background-color: var(--canvas) !important;
+}
+.react-flow__attribution {
+  display: none;
+}
+.react-flow__edge-path {
+  stroke: var(--edge);
+}
+.react-flow__edge.is-related .react-flow__edge-path {
+  stroke: var(--edge-strong);
+  stroke-width: 2px;
+}
+.react-flow__edge.is-portal .react-flow__edge-path {
+  stroke-dasharray: 4 4;
+}
+.ua-canvas[data-dim="true"] .react-flow__node-custom:not(:has(> [data-related])) {
+  opacity: 0.18;
+}
+.ua-canvas[data-dim="true"] .react-flow__edge:not(.is-related) {
+  opacity: 0.12;
+}
+.ua-canvas[data-diff="true"] .react-flow__node-custom:not(:has(> [data-diff])) {
+  opacity: 0.3;
+  filter: saturate(0.3);
+}
+.ua-canvas[data-diff="true"] .react-flow__edge {
+  opacity: 0.3;
 }
 
-@keyframes accentPulse {
-  0%, 100% {
-    box-shadow: 0 0 8px var(--glow-accent-strong);
+/* Level of detail: zoomed far out, nodes become solid type-coloured tiles. */
+.react-flow__node {
+  contain: layout style;
+}
+.ua-canvas[data-lod="low"] .ua-node-body,
+.ua-canvas[data-lod="low"] .react-flow__handle,
+.ua-canvas[data-lod="low"] .react-flow__edge-textwrapper {
+  visibility: hidden;
+}
+.ua-canvas[data-lod="low"] .ua-node {
+  background: color-mix(in oklch, var(--node-color) 45%, var(--card));
+  border-color: var(--node-color);
+  box-shadow: none;
+}
+
+@keyframes ua-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--highlight);
   }
   50% {
-    box-shadow: 0 0 20px var(--glow-accent-pulse);
+    box-shadow: 0 0 0 6px var(--highlight-soft);
   }
 }
-
-/* Animation utilities */
-.animate-fade-slide-in {
-  animation: fadeSlideIn 0.3s ease-out forwards;
+.ua-tour-pulse {
+  animation: ua-pulse 1.8s ease-in-out infinite;
 }
 
-.animate-slide-up {
-  animation: slideUp 0.3s ease-out forwards;
-}
-
-.animate-accent-pulse {
-  animation: accentPulse 2s ease-in-out infinite;
-}
-
-/* Node selection glow */
-.node-glow {
-  box-shadow: 0 0 20px var(--glow-accent);
-}
-
-/* Diff overlay glow effects */
-.diff-changed-glow {
-  box-shadow: 0 0 16px rgba(224, 82, 82, 0.25);
-}
-
-.diff-affected-glow {
-  box-shadow: 0 0 12px rgba(212, 160, 48, 0.2);
-}
-
-/* Diff fade for unrelated nodes */
-.diff-faded {
-  opacity: 0.25;
-  filter: saturate(0.3);
-  transition: opacity 0.3s ease, filter 0.3s ease;
-}
-
-/* Hide scrollbar but keep scroll functionality */
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -220,46 +243,35 @@ body {
   display: none;
 }
 
-/* Custom scrollbar for dark luxury theme */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Small helpers still used by a few panels */
+.font-heading {
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+.kbd {
+  @apply inline-flex h-5 min-w-5 items-center justify-center rounded border bg-muted px-1.5 font-mono text-[11px] font-medium text-muted-foreground;
 }
-::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 4px;
+.animate-fade-slide-in {
+  animation: ua-fade-in 0.2s ease-out both;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+.animate-slide-up {
+  animation: ua-slide-up 0.2s ease-out both;
 }
-
-/* Override React Flow dark theme */
-.react-flow__background {
-  background-color: var(--color-root) !important;
+@keyframes ua-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
-
-/* Light theme overrides */
-[data-theme="light"] {
-  color-scheme: light;
-}
-
-[data-theme="light"] .diff-faded {
-  opacity: 0.35;
-}
-
-[data-theme="light"] ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-[data-theme="light"] .warning-banner {
-  background: rgba(180, 130, 30, 0.1);
-  border-color: rgba(180, 130, 30, 0.3);
-  color: #92600a;
-}
-
-[data-theme="dark"] {
-  color-scheme: dark;
+@keyframes ua-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
 }
