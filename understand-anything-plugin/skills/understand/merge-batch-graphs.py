@@ -18,6 +18,7 @@ Input/output live under the project's data dir (`.ua/`, or legacy
 """
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -233,14 +234,32 @@ def classify_id_fix(original: str, corrected: str) -> str:
 
 
 def normalize_node_id(node_id: str, node: dict[str, Any]) -> str:
-    """Normalize a node ID, returning the corrected version."""
+    """Normalize a node ID, returning the corrected version.
+
+    Applies the single-pass rules until they stop changing the id, so the
+    result is idempotent even when one rule exposes work for another (e.g.
+    "func:function:x" only becomes a double prefix after func → function).
+    """
+    nid = node_id
+    for _ in range(8):
+        nxt = _normalize_node_id_once(nid, node)
+        if nxt == nid:
+            break
+        nid = nxt
+    return nid
+
+
+def _normalize_node_id_once(node_id: str, node: dict[str, Any]) -> str:
     nid = node_id
 
-    # Strip double prefix: "file:file:src/foo.ts" → "file:src/foo.ts"
+    # Strip repeated prefixes: "file:file:file:src/foo.ts" → "file:src/foo.ts".
+    # Peeling only one copy left "x:x:path" for triples, so the result
+    # changed again on the next pass.
     for prefix in VALID_NODE_PREFIXES:
         double = f"{prefix}:{prefix}:"
         if nid.startswith(double):
-            nid = nid[len(prefix) + 1:]
+            while nid.startswith(double):
+                nid = nid[len(prefix) + 1:]
             break
 
     # Strip project-name prefix: "my-project:file:src/foo.ts" → "file:src/foo.ts"
@@ -294,7 +313,11 @@ def normalize_complexity(value: Any) -> tuple[str, str]:
             return COMPLEXITY_MAP[lower], "mapped"
         # Unknown string — default but flag it
         return "moderate", "unknown"
-    elif isinstance(value, (int, float)):
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        # json.load accepts NaN/Infinity; int() on them raised and aborted
+        # the whole merge. Non-finite numbers are just unknown.
+        if not math.isfinite(value):
+            return "moderate", "unknown"
         n = int(value)
         if n <= 3:
             return "simple", "mapped"
