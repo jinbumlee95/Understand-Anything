@@ -18,6 +18,7 @@ import {
 import {
   assignLayers,
   buildPathIndex,
+  commonParentDepth,
   normalizeAssembled,
   normalizeTour,
 } from '../../../understand-anything-plugin/skills/understand/finalize-incremental.mjs';
@@ -204,6 +205,78 @@ describe('assignLayers', () => {
             if (LAYERABLE.has(n.type)) expect(all).toContain(n.id);
           }
           for (const l of out) expect(l.nodeIds.length).toBeGreaterThan(0);
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+/**
+ * The original O(nodes x members) placement, kept as an oracle: the indexed
+ * rewrite must place every node in exactly the same layer, in the same order.
+ */
+function referencePlacement(layers, nodes, edges) {
+  const LAYERABLE = new Set(['file', 'config', 'document', 'service', 'pipeline', 'table', 'schema', 'resource', 'endpoint']);
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const assigned = new Set();
+  const out = layers.map((l) => ({ ...l, nodeIds: l.nodeIds.filter((id) => nodeIds.has(id) && !assigned.has(id) && assigned.add(id)) }));
+  const adjacency = new Map();
+  for (const e of edges) {
+    if (!nodeIds.has(e.source) || !nodeIds.has(e.target)) continue;
+    if (!adjacency.has(e.source)) adjacency.set(e.source, new Set());
+    if (!adjacency.has(e.target)) adjacency.set(e.target, new Set());
+    adjacency.get(e.source).add(e.target);
+    adjacency.get(e.target).add(e.source);
+  }
+  const candidates = out.filter((l) => l.nodeIds.length > 0);
+  for (const node of nodes.filter((n) => LAYERABLE.has(n.type))) {
+    if (assigned.has(node.id)) continue;
+    if (candidates.length === 0) {
+      const fallback = { id: 'layer:other', name: 'Other', nodeIds: [] };
+      out.push(fallback);
+      candidates.push(fallback);
+    }
+    let best = candidates[0];
+    let bestDepth = -1;
+    let bestConn = -1;
+    for (const layer of candidates) {
+      let depth = 0;
+      for (const id of layer.nodeIds) {
+        const m = nodeById.get(id);
+        if (m?.filePath && node.filePath) depth = Math.max(depth, commonParentDepth(node.filePath, m.filePath));
+      }
+      const nb = adjacency.get(node.id) ?? new Set();
+      const conn = layer.nodeIds.reduce((c, id) => c + (nb.has(id) ? 1 : 0), 0);
+      if (depth > bestDepth || (depth === bestDepth && conn > bestConn)) {
+        best = layer;
+        bestDepth = depth;
+        bestConn = conn;
+      }
+    }
+    best.nodeIds.push(node.id);
+    assigned.add(node.id);
+  }
+  return out.filter((l) => l.nodeIds.length > 0).map((l) => [l.id, l.nodeIds]);
+}
+
+describe('assignLayers (indexed) matches the reference placement', () => {
+  it('places every node exactly like the original algorithm', () => {
+    fc.assert(
+      fc.property(
+        graphArb,
+        fc.array(fc.record({ name: fc.constantFrom('API', 'Core', 'Docs', 'Infra'), picks: fc.array(fc.nat(), { maxLength: 5 }) }), { maxLength: 4 }),
+        (graph, rawLayers) => {
+          const layers = rawLayers.map((l, i) => ({
+            id: `layer:${i}`,
+            name: l.name,
+            description: 'd',
+            nodeIds: graph.nodes.length ? l.picks.map((p) => graph.nodes[p % graph.nodes.length].id) : [],
+          }));
+          const actual = assignLayers(layers.map((l) => ({ ...l, nodeIds: [...l.nodeIds] })), graph.nodes, graph.edges)
+            .map((l) => [l.id, l.nodeIds]);
+          expect(actual).toEqual(referencePlacement(layers, graph.nodes, graph.edges));
         },
       ),
       RUNS,

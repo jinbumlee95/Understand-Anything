@@ -179,6 +179,30 @@ function assignLayers(rawLayers, nodes, edges) {
     adjacency.get(edge.target).add(edge.source);
   }
 
+  // Placement scores, kept incrementally instead of rescanning every member
+  // of every layer for each node (that was O(nodes x members): ~22 s for
+  // 4k unplaced files). For each layer we keep the set of directory
+  // prefixes of its members, so "deepest common parent with any member" is
+  // the longest of the node's own prefixes found in that set; and a
+  // node -> layer index turns "neighbours in this layer" into a walk over
+  // the node's neighbours. Same scores, same tie-breaks as before.
+  const layerOf = new Map();
+  const prefixSets = new Map();
+  const prefixKey = (segments, length) => segments.slice(0, length).join('\0');
+  const addMember = (layer, memberId) => {
+    layerOf.set(memberId, layer);
+    let prefixes = prefixSets.get(layer);
+    if (!prefixes) {
+      prefixes = new Set();
+      prefixSets.set(layer, prefixes);
+    }
+    const member = nodeById.get(memberId);
+    if (!member?.filePath) return;
+    const segments = directorySegments(member.filePath);
+    for (let length = 1; length <= segments.length; length++) prefixes.add(prefixKey(segments, length));
+  };
+  for (const layer of layers) for (const memberId of layer.nodeIds) addMember(layer, memberId);
+
   const candidates = layers.filter(layer => layer.nodeIds.length > 0);
   for (const node of layerable) {
     if (assigned.has(node.id)) continue;
@@ -193,22 +217,28 @@ function assignLayers(rawLayers, nodes, edges) {
       candidates.push(fallback);
     }
 
+    const nodeSegments = node.filePath ? directorySegments(node.filePath) : [];
+    const connectionsByLayer = new Map();
+    for (const neighborId of adjacency.get(node.id) ?? []) {
+      const layer = layerOf.get(neighborId);
+      if (layer) connectionsByLayer.set(layer, (connectionsByLayer.get(layer) ?? 0) + 1);
+    }
+
     let bestLayer = candidates[0];
     let bestDepth = -1;
     let bestConnections = -1;
     for (const layer of candidates) {
+      const prefixes = prefixSets.get(layer);
       let depth = 0;
-      for (const memberId of layer.nodeIds) {
-        const member = nodeById.get(memberId);
-        if (member?.filePath && node.filePath) {
-          depth = Math.max(depth, commonParentDepth(node.filePath, member.filePath));
+      if (prefixes) {
+        for (let length = nodeSegments.length; length > 0; length--) {
+          if (prefixes.has(prefixKey(nodeSegments, length))) {
+            depth = length;
+            break;
+          }
         }
       }
-      const neighborIds = adjacency.get(node.id) ?? new Set();
-      const connections = layer.nodeIds.reduce(
-        (count, memberId) => count + (neighborIds.has(memberId) ? 1 : 0),
-        0,
-      );
+      const connections = connectionsByLayer.get(layer) ?? 0;
       // Strict comparisons preserve original layer order as the final tie-break.
       if (depth > bestDepth || (depth === bestDepth && connections > bestConnections)) {
         bestLayer = layer;
@@ -217,6 +247,7 @@ function assignLayers(rawLayers, nodes, edges) {
       }
     }
     bestLayer.nodeIds.push(node.id);
+    addMember(bestLayer, node.id);
     assigned.add(node.id);
   }
 
