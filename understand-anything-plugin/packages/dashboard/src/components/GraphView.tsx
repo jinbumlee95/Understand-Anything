@@ -28,7 +28,6 @@ import { useDashboardStore } from "../store";
 import type {
   GraphEdge,
   GraphNode,
-  KnowledgeGraph,
   NodeType,
 } from "@understand-anything/core/types";
 import { useTheme } from "../themes/index.ts";
@@ -326,6 +325,24 @@ function SelectedNodeFitView() {
   return null;
 }
 
+/**
+ * Stage 1 size of a collapsed container: its remembered actual size when
+ * Stage 2 has measured it, otherwise a sqrt estimate capped so a large
+ * container doesn't paint as a huge empty box before expansion. Stage 2
+ * compares against this same value to decide whether to re-flow.
+ */
+function stage1ContainerSize(
+  childCount: number,
+  memo?: { width: number; height: number },
+): { width: number; height: number } {
+  const estimate = (unit: number, cap: number) =>
+    Math.min(cap, Math.max(unit, Math.sqrt(childCount) * unit * 1.2));
+  return {
+    width: memo?.width || estimate(NODE_WIDTH, 800),
+    height: memo?.height || estimate(NODE_HEIGHT, 600),
+  };
+}
+
 // ── Overview level: layers as cluster nodes ────────────────────────────
 
 function useOverviewGraph() {
@@ -435,9 +452,7 @@ function useOverviewGraph() {
 interface LayerDetailTopology {
   nodes: Node[];
   edges: Edge[];
-  portalNodes: PortalFlowNode[];
   portalEdges: Edge[];
-  filteredEdges: KnowledgeGraph["edges"];
   filteredNodes: GraphNode[];
   containers: DerivedContainer[];
   nodeToContainer: Map<string, string>;
@@ -448,9 +463,7 @@ interface LayerDetailTopology {
 const EMPTY_TOPOLOGY: LayerDetailTopology = {
   nodes: [],
   edges: [],
-  portalNodes: [],
   portalEdges: [],
-  filteredEdges: [],
   filteredNodes: [],
   containers: [],
   nodeToContainer: new Map(),
@@ -592,33 +605,14 @@ function useLayerDetailTopology(): LayerDetailTopology & {
       nodeToContainer,
     );
 
-    // Container size estimate (size memory takes priority).
-    // Caps prevent first-paint sprawl: at 100 children sqrt() yields
-    // ~3360px which renders as a huge empty box pre-expansion. Stage 2
-    // sets the actual size once it's measured, and Task 15 re-flows.
-    const STAGE1_MAX_CONTAINER_WIDTH = 800;
-    const STAGE1_MAX_CONTAINER_HEIGHT = 600;
     const sizeMemory = useDashboardStore.getState().containerSizeMemory;
-    const containerWidth = (c: DerivedContainer) => {
-      const memo = sizeMemory.get(c.id)?.width;
-      if (memo) return memo;
-      const estimate = Math.sqrt(c.nodeIds.length) * NODE_WIDTH * 1.2;
-      return Math.min(STAGE1_MAX_CONTAINER_WIDTH, Math.max(NODE_WIDTH, estimate));
-    };
-    const containerHeight = (c: DerivedContainer) => {
-      const memo = sizeMemory.get(c.id)?.height;
-      if (memo) return memo;
-      const estimate = Math.sqrt(c.nodeIds.length) * NODE_HEIGHT * 1.2;
-      return Math.min(STAGE1_MAX_CONTAINER_HEIGHT, Math.max(NODE_HEIGHT, estimate));
-    };
 
     // Build container flow nodes (children NOT rendered yet — Task 12)
     const containerFlowNodes: ContainerFlowNode[] = containers.map((c, idx) => ({
       id: c.id,
       type: "container" as const,
       position: { x: 0, y: 0 },
-      width: containerWidth(c),
-      height: containerHeight(c),
+      ...stage1ContainerSize(c.nodeIds.length, sizeMemory.get(c.id)),
       data: {
         containerId: c.id,
         name: c.name,
@@ -707,7 +701,6 @@ function useLayerDetailTopology(): LayerDetailTopology & {
       nodeToContainer,
       intraContainer,
       filteredGraphNodes,
-      filteredGraphEdges,
       containerFlowNodes,
       ungroupedFlowNodes,
       aggEdges,
@@ -748,7 +741,6 @@ function useLayerDetailTopology(): LayerDetailTopology & {
       nodeToContainer,
       intraContainer,
       filteredGraphNodes,
-      filteredGraphEdges,
       containerFlowNodes,
       ungroupedFlowNodes,
       aggEdges,
@@ -825,9 +817,7 @@ function useLayerDetailTopology(): LayerDetailTopology & {
         setTopology({
           nodes: positionedNodes,
           edges: aggEdges,
-          portalNodes,
           portalEdges,
-          filteredEdges: filteredGraphEdges,
           filteredNodes: filteredGraphNodes,
           containers,
           nodeToContainer,
@@ -920,24 +910,10 @@ function useLayerDetailTopology(): LayerDetailTopology & {
           // Pad for container chrome (header + border)
           const actualSize = { width: maxX + 40, height: maxY + 60 };
 
-          // Recompute the Stage 1 estimate for this container using the
-          // SAME formula `built` used so we know what Stage 1 actually
-          // routed against. (Memo if present, else sqrt-clamped estimate.)
-          const memo = sizeMemoryBefore.get(containerId);
-          const STAGE1_MAX_W = 800;
-          const STAGE1_MAX_H = 600;
-          const stage1Width = memo?.width
-            ?? Math.min(
-              STAGE1_MAX_W,
-              Math.max(NODE_WIDTH, Math.sqrt(c.nodeIds.length) * NODE_WIDTH * 1.2),
-            );
-          const stage1Height = memo?.height
-            ?? Math.min(
-              STAGE1_MAX_H,
-              Math.max(NODE_HEIGHT, Math.sqrt(c.nodeIds.length) * NODE_HEIGHT * 1.2),
-            );
-          const dw = Math.abs(actualSize.width - stage1Width) / stage1Width;
-          const dh = Math.abs(actualSize.height - stage1Height) / stage1Height;
+          // Compare against the size Stage 1 actually routed with.
+          const stage1 = stage1ContainerSize(c.nodeIds.length, sizeMemoryBefore.get(containerId));
+          const dw = Math.abs(actualSize.width - stage1.width) / stage1.width;
+          const dh = Math.abs(actualSize.height - stage1.height) / stage1.height;
           const deviated = dw > 0.2 || dh > 0.2;
           return { containerId, childPositions, actualSize, deviated };
         } catch (err) {
