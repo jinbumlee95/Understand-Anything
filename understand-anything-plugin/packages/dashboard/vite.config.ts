@@ -1,5 +1,6 @@
 /// <reference types="vitest" />
-import { defineConfig, type UserConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot, type UserConfig } from "vite";
+import { createRequire } from "module";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
@@ -451,6 +452,16 @@ const config: DashboardViteConfig = {
     host: "127.0.0.1",
     port: 5173,
     open: `/?token=${ACCESS_TOKEN}`,
+    fs: {
+      // The ELK layout worker is loaded straight from elkjs's lib/ folder
+      // (see utils/elk-layout.ts). With pnpm that folder sits in the
+      // repo-root store, outside Vite's default allow list, so the dev
+      // server answered 403 and layout fell back to the main thread.
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        path.dirname(createRequire(import.meta.url).resolve("elkjs/lib/elk-worker.min.js")),
+      ],
+    },
   },
 
   resolve: {

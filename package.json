@@ -31,13 +31,15 @@
     "build": "pnpm -r build",
     "test": "vitest run",
     "dev:dashboard": "pnpm --filter @understand-anything/dashboard dev",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "smoke:dashboard": "node scripts/smoke-dashboard.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
     "eslint": "^9.0.0",
     "fast-check": "^4.11.0",
     "globals": "^17.6.0",
+    "playwright-core": "^1.65.1",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.0.0",
     "vitest": "^3.1.0"

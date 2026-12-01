@@ -54,6 +54,12 @@ jobs:
       - name: Build viewer
         run: pnpm --filter understand-anything-viewer build
 
+      # Opens the real dashboard (dev server + built viewer) in headless
+      # Chrome: unit tests run in Node and can't see a page that never
+      # finishes laying out.
+      - name: Smoke-test dashboard in a browser
+        run: pnpm smoke:dashboard
+
       - name: Test core
         run: pnpm --filter @understand-anything/core test
 

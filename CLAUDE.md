@@ -25,6 +25,8 @@ An open-source tool combining LLM intelligence + static analysis to produce inte
 - Sidebar tabs: `Info` (ProjectOverview default → NodeInfo when node selected → LearnPanel in Learn persona, composing) and `Files` (FileExplorer tree built from the structural graph)
 - Performance rules (measured on a 10k-node graph — keep them):
   - ELK runs in a Web Worker (`utils/elk-layout.ts`, LRU-cached; inputs over 250 nodes get `ELK_LARGE_GRAPH_OVERRIDES`). Fuse search runs in `workers/search.worker.ts`, debounced in the store
+  - The ELK worker is loaded with `new URL("../../node_modules/elkjs/lib/elk-worker.min.js", import.meta.url)` (a `?url` import resolved to undefined in dev) and must answer a readiness check within 5 s, otherwise layout falls back to the main thread and reports `elk-worker-unavailable`. The dev server's `server.fs.allow` includes the elkjs lib folder (pnpm store is outside the workspace root)
+  - Unit tests run in Node and never exercise the worker or a real page: run `pnpm smoke:dashboard` (headless local Chrome via playwright-core, dev server + built viewer) after any dashboard/layout change; it fails if the worker falls back
   - React Flow node/edge arrays must not change on selection, search, tour or diff. Graph nodes read that state from the store with one packed selector each (`selectRelatedSet` / `selectSearchScores` / `selectTourSet`); fading uses `.ua-canvas[data-dim|data-diff]` CSS set by `CanvasFlags`; related edges are highlighted by `RelatedEdgeStyles` (a generated `<style>` keyed on edge `data-id`)
   - Never put search results or other interactive state in layout memo deps — that re-runs ELK
   - `onlyRenderVisibleElements`, zoom LOD (`ZoomLod` → `data-lod="low"` hides node internals below 0.4 zoom), no labels on file-level edges, minimap hidden above 600 nodes
@@ -47,6 +49,7 @@ An open-source tool combining LLM intelligence + static analysis to produce inte
 - `pnpm --filter @understand-anything/dashboard build` — Build the dashboard
 - `pnpm dev:dashboard` — Start dashboard dev server
 - `pnpm lint` — Run ESLint across the project
+- `pnpm smoke:dashboard` — Open the dashboard in headless Chrome (dev server + built viewer) and check it renders, drills into a layer and searches (`--dev-only` skips the viewer)
 
 ## Conventions
 - TypeScript strict mode everywhere

@@ -62,7 +62,9 @@ function run(script, args, env) {
 const SERIAL = { UA_PARSE_WORKERS: '0' };
 const PARALLEL = { UA_PARSE_WORKER_MIN_FILES: '2', UA_PARSE_WORKERS: '' };
 
-describe('parse worker pool', () => {
+// Each case spawns two scripts that start worker threads; under a parallel
+// full-suite run that can exceed Vitest's 5 s default.
+describe('parse worker pool', { timeout: 60_000 }, () => {
   it('extract-import-map: workers and in-thread agree exactly', () => {
     const project = setup();
     const input = join(project, 'in.json');

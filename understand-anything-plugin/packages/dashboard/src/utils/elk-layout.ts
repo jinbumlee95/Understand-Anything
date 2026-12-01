@@ -228,11 +228,82 @@ interface ElkLike {
   layout(graph: unknown): Promise<unknown>;
 }
 
+interface ElkWorkerApi extends ElkLike {
+  knownLayoutAlgorithms(): Promise<unknown>;
+}
+
+/**
+ * How long the layout worker gets to answer its first message before the
+ * dashboard gives up on it and lays out on the main thread instead.
+ */
+let workerReadyTimeoutMs = 5000;
+/** Test hook: shorten the worker readiness timeout. */
+export function setElkWorkerReadyTimeout(ms: number): void {
+  workerReadyTimeoutMs = ms;
+}
+
+/** Reported once, through the first layout that runs after the fallback. */
+let pendingFallbackIssue: GraphIssue | null = null;
+
+function loadBundledElk(): Promise<ElkLike> {
+  return import("elkjs/lib/elk.bundled.js").then(
+    (m) => new (m.default as unknown as new () => ElkLike)(),
+  );
+}
+
+/**
+ * Start ELK in a Web Worker and prove it answers before using it. A worker
+ * whose script fails to load never replies, and elk-api has no error path,
+ * so without this check every layout would wait forever ("Computing
+ * layout…" — what happened when the worker URL resolved to "undefined").
+ */
+async function startWorkerElk(timeoutMs: number): Promise<ElkLike> {
+  const api = await import("elkjs/lib/elk-api.js");
+  const ElkApi = api.default as unknown as new (opts: {
+    workerUrl: string;
+    workerFactory: (url: string) => Worker;
+  }) => ElkWorkerApi;
+  // `new URL(<relative path>, import.meta.url)` resolves the same way in the
+  // dev server and the production build (emitted as an asset). A `?url`
+  // import of the bare specifier came back undefined in dev.
+  const workerUrl = new URL("../../node_modules/elkjs/lib/elk-worker.min.js", import.meta.url).href;
+  let worker: Worker | null = null;
+  let rejectOnError: (error: Error) => void = () => {};
+  const failed = new Promise<never>((_, reject) => {
+    rejectOnError = reject;
+  });
+  const elk = new ElkApi({
+    workerUrl,
+    workerFactory: (url) => {
+      worker = new Worker(url);
+      worker.addEventListener("error", (event) => {
+        const message = (event as ErrorEvent).message;
+        rejectOnError(new Error(message || "the worker script failed to load"));
+      });
+      return worker;
+    },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no response within ${timeoutMs} ms`)), timeoutMs);
+  });
+  try {
+    await Promise.race([elk.knownLayoutAlgorithms(), failed, timedOut]);
+    return elk;
+  } catch (error) {
+    (worker as Worker | null)?.terminate();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * ELK runs inside a Web Worker in the browser so a multi-hundred-ms layered
  * layout never blocks input, pan/zoom, or paint. Node (vitest) has no
- * `Worker`, so it falls back to the in-thread bundled build. Both are
- * dynamically imported so neither lands in the main chunk.
+ * `Worker`, and a worker that won't start falls back too: both use the
+ * in-thread bundled build. Everything is dynamically imported so neither
+ * build lands in the main chunk.
  */
 let elkPromise: Promise<ElkLike> | null = null;
 function getElk(): Promise<ElkLike> {
@@ -240,22 +311,19 @@ function getElk(): Promise<ElkLike> {
     const canUseWorker =
       typeof window !== "undefined" && typeof Worker !== "undefined";
     elkPromise = canUseWorker
-      ? import("elkjs/lib/elk-api.js").then((api) => {
-          const ElkApi = api.default as unknown as new (opts: {
-            workerUrl: string;
-            workerFactory: (url: string) => Worker;
-          }) => ElkLike;
-          // `new URL(<relative path>, import.meta.url)` resolves the same way
-          // in the dev server and in the production build (emitted as an
-          // asset). A `?url` import of the bare specifier came back
-          // undefined in dev, so ELK spawned a worker for "undefined" and
-          // every layout hung on "Computing layout…".
-          const workerUrl = new URL("../../node_modules/elkjs/lib/elk-worker.min.js", import.meta.url).href;
-          return new ElkApi({ workerUrl, workerFactory: (url) => new Worker(url) });
+      ? startWorkerElk(workerReadyTimeoutMs).catch((error: unknown) => {
+          const reason = error instanceof Error ? error.message : String(error);
+          console.warn(`[ELK] layout worker unavailable (${reason}); using the main thread`);
+          pendingFallbackIssue = {
+            level: "auto-corrected",
+            category: "elk-worker-unavailable",
+            message:
+              `The layout worker could not start (${reason}); graphs are laid out on the ` +
+              `main thread instead, so large layers may briefly freeze the page.`,
+          };
+          return loadBundledElk();
         })
-      : import("elkjs/lib/elk.bundled.js").then(
-          (m) => new (m.default as unknown as new () => ElkLike)(),
-        );
+      : loadBundledElk();
   }
   return elkPromise;
 }
@@ -315,6 +383,10 @@ export async function applyElkLayout(
   if (cached) return { positioned: cached, issues };
   try {
     const elk = await getElk();
+    if (pendingFallbackIssue) {
+      issues.push(pendingFallbackIssue);
+      pendingFallbackIssue = null;
+    }
     const positioned = (await elk.layout(repaired)) as ElkInput;
     cacheSet(key, positioned);
     return { positioned, issues };
