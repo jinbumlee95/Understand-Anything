@@ -946,6 +946,12 @@ function extractKotlinSources(content) {
  * Returns empty array for external/unresolved packages.
  */
 export function resolvePythonImport(rawImport, specifiers, file, ctx) {
+  // Repeated specifiers (`from . import b, b`) must not yield duplicate
+  // targets — every caller treats the result as a set of imported files.
+  return [...new Set(resolvePythonImportMatches(rawImport, specifiers, file, ctx))];
+}
+
+function resolvePythonImportMatches(rawImport, specifiers, file, ctx) {
   if (typeof rawImport !== 'string') return [];
   const src = rawImport;
   const importerDir = dirOf(toPosix(file.path));
