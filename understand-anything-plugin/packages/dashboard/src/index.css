@@ -222,6 +222,34 @@
   box-shadow: none;
 }
 
+/* GPU layer (components/GpuGraphLayer): zoomed out on a big layer, a WebGL
+ * canvas under the viewport draws nodes and edges and the DOM ones leave
+ * rendering entirely (display: none; visibility: hidden elements are still
+ * styled and laid out). Containers stay in the DOM for their labels while
+ * the GPU draws their box; clicks are hit-tested in GraphView.
+ * Nodes React Flow hasn't measured yet carry an inline `visibility: hidden`;
+ * they stay laid out until their ResizeObserver reports a size, because
+ * fitView (search, tour, layer entry) ignores unmeasured nodes. */
+.ua-gpu-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.ua-canvas[data-gpu="on"] .react-flow__edges,
+.ua-canvas[data-gpu="on"] .react-flow__node:not(.react-flow__node-container):not([style*="visibility: hidden"]) {
+  display: none;
+}
+.ua-canvas[data-gpu="on"] .react-flow__node-container {
+  pointer-events: none !important;
+}
+.ua-canvas[data-gpu="on"] .react-flow__node-container > div {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
 @keyframes ua-pulse {
   0%,
   100% {

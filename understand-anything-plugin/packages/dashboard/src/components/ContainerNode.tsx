@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useRef } from "react";
+import { Handle, Position } from "@xyflow/react";
 import type { NodeProps, Node } from "@xyflow/react";
 import { ChevronDown, ChevronRight, Folder, Boxes } from "lucide-react";
 import { getLayerColor } from "../utils/layerColors";
@@ -105,6 +106,10 @@ function ContainerNodeComponent({ data, width, height }: NodeProps<ContainerFlow
         }
       }}
     >
+      {/* Aggregated container-to-container edges attach here. Without
+          handles React Flow drops those edges and warns on every render. */}
+      <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !opacity-0" />
+      <Handle type="source" position={Position.Bottom} className="!size-1.5 !border-0 !opacity-0" />
       <div className="flex items-center gap-2 px-3.5 py-3 text-sm">
         {data.isExpanded ? (
           <ChevronDown className="size-4 text-muted-foreground" />

@@ -100,3 +100,42 @@ export function mergeElkPositions<T extends Node>(
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Declared handles
+// ---------------------------------------------------------------------------
+
+/** Rendered size of the `!size-1.5` handles on layer-detail nodes. */
+const HANDLE_SIZE = 6;
+
+/**
+ * Tell React Flow each sized node's measurements and top-target /
+ * bottom-source handles before it has measured the DOM.
+ *
+ * Layout gives these nodes a fixed width/height, so the DOM size is known.
+ * Without declaring it, React Flow learns it only by measuring the
+ * rendered node, and two things depend on that:
+ *   - viewport culling (`onlyRenderVisibleElements`) force-renders every
+ *     node without handle bounds. While the GPU layer draws, the DOM nodes
+ *     are display:none and never measured, so culling silently turned off
+ *     and all of a big layer stayed mounted;
+ *   - fitView only fits measured nodes, and with culling working,
+ *     off-screen nodes are never mounted to be measured.
+ * A real measurement replaces both as soon as the node renders.
+ */
+export function withDeclaredHandles<T extends Node>(nodes: T[]): T[] {
+  return nodes.map((n) => {
+    const w = n.width;
+    const h = n.height;
+    if (n.handles || w == null || h == null) return n;
+    const x = w / 2 - HANDLE_SIZE / 2;
+    return {
+      ...n,
+      measured: n.measured ?? { width: w, height: h },
+      handles: [
+        { type: "target", position: "top", x, y: -HANDLE_SIZE / 2, width: HANDLE_SIZE, height: HANDLE_SIZE },
+        { type: "source", position: "bottom", x, y: h - HANDLE_SIZE / 2, width: HANDLE_SIZE, height: HANDLE_SIZE },
+      ],
+    } as T;
+  });
+}

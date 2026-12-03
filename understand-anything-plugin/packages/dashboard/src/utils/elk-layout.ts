@@ -1,4 +1,5 @@
 import type { GraphIssue } from "@understand-anything/core/schema";
+import { getLayoutStore, layoutKey } from "./layout-store";
 import {
   NODE_WIDTH,
   NODE_HEIGHT,
@@ -381,6 +382,16 @@ export async function applyElkLayout(
   const key = JSON.stringify(repaired);
   const cached = cacheGet(key);
   if (cached) return { positioned: cached, issues };
+  // Persistent cache (IndexedDB): a reload or reopened dashboard skips ELK.
+  const store = getLayoutStore();
+  const storeKey = store ? await layoutKey(key).catch(() => null) : null;
+  if (store && storeKey) {
+    const stored = await store.get(storeKey);
+    if (stored) {
+      cacheSet(key, stored);
+      return { positioned: stored, issues };
+    }
+  }
   try {
     const elk = await getElk();
     if (pendingFallbackIssue) {
@@ -389,6 +400,7 @@ export async function applyElkLayout(
     }
     const positioned = (await elk.layout(repaired)) as ElkInput;
     cacheSet(key, positioned);
+    if (store && storeKey) void store.set(storeKey, positioned);
     return { positioned, issues };
   } catch (err) {
     const fatal: GraphIssue = {

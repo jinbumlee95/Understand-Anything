@@ -41,7 +41,7 @@ function log(msg) {
 
 function makeGraph() {
   const dir = mkdtempSync(join(tmpdir(), 'ua-smoke-'));
-  const r = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'generate-large-graph.mjs'), '400'], {
+  const r = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'generate-large-graph.mjs'), '1500'], {
     cwd: dir,
     encoding: 'utf-8',
   });
@@ -117,12 +117,55 @@ async function checkDashboard(browser, name, port) {
 
   const t1 = Date.now();
   await page.click('.react-flow__node[data-id="layer-0"]');
-  await page.waitForSelector('.react-flow__node-custom', { timeout: TIMEOUT_MS });
+  // Attached, not visible: zoomed out on a big layer the GPU layer draws
+  // the nodes and their DOM elements are display:none.
+  await page.waitForSelector('.react-flow__node-custom', { state: 'attached', timeout: TIMEOUT_MS });
   await page.waitForFunction(() => !document.body.innerText.includes('Computing layout'), null, {
     timeout: TIMEOUT_MS,
   });
   const nodes = await page.locator('.react-flow__node').count();
   log(`${name}: layer rendered ${nodes} nodes in ${Date.now() - t1} ms`);
+
+  // A layer this big fits below the LOD zoom, so the WebGL layer takes over
+  // drawing (GpuGraphLayer). It must engage, let React Flow measure every
+  // node (fitView skips unmeasured ones), and select a node on click.
+  await page.waitForFunction(() => document.querySelector('.ua-canvas')?.dataset.gpu === 'on', null, {
+    timeout: TIMEOUT_MS,
+  });
+  await page.waitForFunction(
+    () => document.querySelectorAll('.react-flow__node[style*="visibility: hidden"]').length === 0,
+    null,
+    { timeout: TIMEOUT_MS },
+  );
+  // Let the layer-entry fitView animation finish before aiming a click.
+  const viewport = () => page.evaluate(() => document.querySelector('.react-flow__viewport').style.transform);
+  for (let prev = '', i = 0; i < 40; i++) {
+    const now = await viewport();
+    if (now === prev) break;
+    prev = now;
+    await page.waitForTimeout(250);
+  }
+  const point = await page.evaluate(() => {
+    const vp = document.querySelector('.react-flow__viewport');
+    const [tx, ty, z] = vp.style.transform.match(/-?[\d.]+/g).map(Number);
+    const box = document.querySelector('.react-flow').getBoundingClientRect();
+    // First node whose centre is well inside the canvas (not under a panel).
+    for (const node of document.querySelectorAll('.react-flow__node-custom')) {
+      const [x, y] = node.style.transform.match(/-?[\d.]+/g).map(Number);
+      const w = parseFloat(node.style.width) || 240;
+      const h = parseFloat(node.style.height) || 80;
+      const px = box.left + tx + (x + w / 2) * z;
+      const py = box.top + ty + (y + h / 2) * z;
+      if (px > box.left + 80 && px < box.right - 80 && py > box.top + 80 && py < box.bottom - 120) return { x: px, y: py };
+    }
+    return null;
+  });
+  if (!point) throw new Error('no node on screen to click in GPU mode');
+  await page.mouse.click(point.x, point.y);
+  await page.waitForFunction(() => document.querySelector('.ua-canvas')?.dataset.dim === 'true', null, {
+    timeout: TIMEOUT_MS,
+  });
+  log(`${name}: GPU layer on, click selected a node`);
 
   await page.keyboard.press('Control+k');
   await page.waitForSelector('[data-testid="search-input"]', { timeout: TIMEOUT_MS });

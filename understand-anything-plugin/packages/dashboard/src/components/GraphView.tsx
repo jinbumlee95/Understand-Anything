@@ -24,6 +24,9 @@ import type { PortalFlowNode } from "./PortalNode";
 import ContainerNode from "./ContainerNode";
 import type { ContainerFlowNode, ContainerNodeData } from "./ContainerNode";
 import Breadcrumb from "./Breadcrumb";
+import { GpuGraphLayer } from "./GpuGraphLayer";
+import type { GpuGraphApi } from "./GpuGraphLayer";
+import { LOD_ZOOM } from "../utils/gpu-scene";
 import { useDashboardStore } from "../store";
 import type {
   GraphEdge,
@@ -43,6 +46,7 @@ import {
   ELK_DEFAULT_LAYOUT_OPTIONS,
   nodesToElkInput,
   mergeElkPositions,
+  withDeclaredHandles,
 } from "../utils/layout";
 import { applyElkLayout } from "../utils/elk-layout";
 import type { ElkChild, ElkEdge, ElkInput } from "../utils/elk-layout";
@@ -66,6 +70,9 @@ const EDGE_LABEL_PROPS = {
 
 /** Past this many nodes the minimap costs more than it helps. */
 const MINIMAP_MAX_NODES = 600;
+/** React Flow's edges while the GPU layer draws them: every mounted edge
+ * recomputes its path on each pan frame, even though it is display:none. */
+const NO_EDGES: Edge[] = [];
 
 const nodeTypes = {
   custom: CustomNode,
@@ -220,13 +227,10 @@ function TourFitView() {
 }
 
 /**
- * Below this zoom, node text is unreadable; `data-lod="low"` on the canvas
+ * Below LOD_ZOOM, node text is unreadable; `data-lod="low"` on the canvas
  * hides node internals in CSS (visibility only, so measured sizes don't
- * change) which makes panning a zoomed-out 1k-node layer much cheaper.
- */
-const LOD_ZOOM = 0.4;
-
-/**
+ * change). On big layers <GpuGraphLayer> then takes over drawing entirely.
+ *
  * Flips `data-lod` on the canvas wrapper when zoom crosses LOD_ZOOM. Writes
  * the attribute directly so crossing the threshold costs zero React renders.
  */
@@ -1142,12 +1146,14 @@ function GraphViewInner() {
   const tourFitPending = useDashboardStore((s) => s.tourFitPending);
   const { resolved: resolvedTheme } = useTheme();
   const canvasRef = useRef<HTMLDivElement>(null);
+  const gpuApi = useRef<GpuGraphApi | null>(null);
+  const [gpuOn, setGpuOn] = useState(false);
 
   const overviewGraph = useOverviewGraph();
   const detailGraph = useLayerDetailGraph();
 
   const {
-    nodes: initialNodes,
+    nodes: layoutNodes,
     edges: initialEdges,
     nodeToContainer,
     containerIds,
@@ -1155,6 +1161,9 @@ function GraphViewInner() {
   } = navigationLevel === "overview"
     ? { ...overviewGraph, nodeToContainer: undefined, containerIds: undefined }
     : detailGraph;
+  // Declared handles keep viewport culling working for nodes the GPU layer
+  // hides before React Flow ever measures them (see withDeclaredHandles).
+  const initialNodes = useMemo(() => withDeclaredHandles(layoutNodes), [layoutNodes]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -1327,9 +1336,23 @@ function GraphViewInner() {
     [navigationLevel, drillIntoLayer, selectNode],
   );
 
-  const onPaneClick = useCallback(() => {
-    selectNode(null);
-  }, [selectNode]);
+  // While the GPU layer draws, DOM nodes are display:none and every click
+  // lands on the pane, so resolve the node under the pointer ourselves.
+  const onPaneClick = useCallback(
+    (event: React.MouseEvent) => {
+      const hit = gpuApi.current?.hitTest(event.clientX, event.clientY);
+      if (hit?.kind === "container") {
+        useDashboardStore.getState().toggleContainer(hit.id);
+        return;
+      }
+      if (hit) {
+        onNodeClick(event, hit);
+        return;
+      }
+      selectNode(null);
+    },
+    [selectNode, onNodeClick],
+  );
 
   if (!graph) {
     return (
@@ -1362,7 +1385,7 @@ function GraphViewInner() {
       )}
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={gpuOn ? NO_EDGES : edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={onNodeClick}
@@ -1401,6 +1424,14 @@ function GraphViewInner() {
         <TourFitView />
         <SelectedNodeFitView />
         <ZoomLod target={canvasRef} />
+        <GpuGraphLayer
+          target={canvasRef}
+          enabled={navigationLevel === "layer-detail"}
+          theme={resolvedTheme}
+          apiRef={gpuApi}
+          edges={edges}
+          onActiveChange={setGpuOn}
+        />
       </ReactFlow>
       {(layoutStatus === "computing" || tourFitPending) && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
